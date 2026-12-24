@@ -29,7 +29,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         requestNotificationPermissionIfNeeded()
         buildScreen()
         observeDownload()
@@ -56,16 +55,10 @@ class MainActivity : AppCompatActivity() {
 
         downloadButton = Button(this).apply {
             text = "تنزيل النموذج"
-            setOnClickListener {
-                startModelDownload()
-            }
+            setOnClickListener { startModelDownload() }
         }
 
-        bar.addView(
-            status,
-            LinearLayout.LayoutParams(0, -2, 1f)
-        )
-
+        bar.addView(status, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(downloadButton)
 
         progress = ProgressBar(
@@ -80,7 +73,6 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this).apply {
             setBackgroundColor(0xFF09090D.toInt())
-
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
@@ -94,16 +86,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         root.addView(bar)
-
-        root.addView(
-            progress,
-            LinearLayout.LayoutParams(-1, 5)
-        )
-
-        root.addView(
-            webView,
-            LinearLayout.LayoutParams(-1, 0, 1f)
-        )
+        root.addView(progress, LinearLayout.LayoutParams(-1, 5))
+        root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
 
         setContentView(root)
     }
@@ -130,24 +114,19 @@ class MainActivity : AppCompatActivity() {
             )
             .observe(this) { infos ->
 
-                val info = infos?.firstOrNull()
-                    ?: return@observe
+                val info = infos?.firstOrNull() ?: return@observe
 
                 when (info.state) {
-
                     WorkInfo.State.ENQUEUED -> {
                         status.text = "التنزيل في قائمة الانتظار"
                     }
 
                     WorkInfo.State.RUNNING -> {
                         val pct = info.progress.getInt(
-                            ModelDownloadWorker.KEY_PROGRESS,
-                            0
+                            ModelDownloadWorker.KEY_PROGRESS, 0
                         )
-
                         progress.visibility = View.VISIBLE
                         progress.progress = pct
-
                         status.text = "تنزيل النموذج: $pct%"
                         downloadButton.text = "التنزيل مستمر"
                     }
@@ -164,7 +143,6 @@ class MainActivity : AppCompatActivity() {
                                 ModelDownloadWorker.KEY_ERROR
                             ) ?: "حاول مرة أخرى"
                         }"
-
                         downloadButton.text = "إعادة التنزيل"
                     }
 
@@ -196,10 +174,7 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
-        if (
-            ::webView.isInitialized &&
-            webView.canGoBack()
-        ) {
+        if (::webView.isInitialized && webView.canGoBack()) {
             webView.goBack()
         } else {
             super.onBackPressed()
