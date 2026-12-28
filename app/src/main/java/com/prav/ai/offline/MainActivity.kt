@@ -1,3 +1,4 @@
+```kotlin
 package com.prav.ai.offline
 
 import android.Manifest
@@ -15,7 +16,6 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.DownloadListener
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 statusText.text =
                     "ميزة تنزيل النموذج تحتاج إلى تحديد رابط النموذج أولاً"
+
                 Toast.makeText(
                     this@MainActivity,
                     "سيتم إعداد التنزيل في خطوة لاحقة",
@@ -108,6 +109,7 @@ class MainActivity : AppCompatActivity() {
                     ).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "*/*"
+
                         putExtra(
                             Intent.EXTRA_MIME_TYPES,
                             arrayOf(
@@ -115,6 +117,7 @@ class MainActivity : AppCompatActivity() {
                                 "application/pdf"
                             )
                         )
+
                         putExtra(
                             Intent.EXTRA_ALLOW_MULTIPLE,
                             true
@@ -135,84 +138,77 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            setDownloadListener(
-                DownloadListener {
-                    url,
-                    userAgent,
-                    contentDisposition,
-                    mimeType,
-                    contentLength ->
+            setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
 
-                    try {
-                        if (url.startsWith("blob:")) {
-                            Toast.makeText(
-                                this@MainActivity,
-                                "هذا النوع من التنزيل يحتاج إلى دعم من الموقع",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            return@DownloadListener
-                        }
-
-                        val request = DownloadManager.Request(
-                            Uri.parse(url)
-                        )
-
-                        val fileName = URLUtil.guessFileName(
-                            url,
-                            contentDisposition,
-                            mimeType
-                        )
-
-                        request.setTitle(fileName)
-                        request.setDescription("تنزيل من PRAV AI")
-                        request.setMimeType(mimeType)
-
-                        val cookies = CookieManager
-                            .getInstance()
-                            .getCookie(url)
-
-                        if (cookies != null) {
-                            request.addRequestHeader(
-                                "Cookie",
-                                cookies
-                            )
-                        }
-
-                        request.addRequestHeader(
-                            "User-Agent",
-                            userAgent
-                        )
-
-                        request.setNotificationVisibility(
-                            DownloadManager.Request
-                                .VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                        )
-
-                        request.setDestinationInExternalPublicDir(
-                            Environment.DIRECTORY_DOWNLOADS,
-                            fileName
-                        )
-
-                        val manager =
-                            getSystemService(
-                                Context.DOWNLOAD_SERVICE
-                            ) as DownloadManager
-
-                        manager.enqueue(request)
-
+                try {
+                    if (url.startsWith("blob:")) {
                         Toast.makeText(
                             this@MainActivity,
-                            "بدأ تنزيل الملف",
-                            Toast.LENGTH_SHORT
-                        ).show()
-
-                    } catch (e: Exception) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "تعذر تنزيل الملف",
+                            "هذا النوع من التنزيل يحتاج إلى دعم من الموقع",
                             Toast.LENGTH_LONG
                         ).show()
+
+                        return@setDownloadListener
                     }
+
+                    val request = DownloadManager.Request(
+                        Uri.parse(url)
+                    )
+
+                    val fileName = URLUtil.guessFileName(
+                        url,
+                        contentDisposition,
+                        mimeType
+                    )
+
+                    request.setTitle(fileName)
+                    request.setDescription("تنزيل من PRAV AI")
+                    request.setMimeType(mimeType)
+
+                    val cookies = CookieManager
+                        .getInstance()
+                        .getCookie(url)
+
+                    if (cookies != null) {
+                        request.addRequestHeader(
+                            "Cookie",
+                            cookies
+                        )
+                    }
+
+                    request.addRequestHeader(
+                        "User-Agent",
+                        userAgent
+                    )
+
+                    request.setNotificationVisibility(
+                        DownloadManager.Request
+                            .VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                    )
+
+                    request.setDestinationInExternalPublicDir(
+                        Environment.DIRECTORY_DOWNLOADS,
+                        fileName
+                    )
+
+                    val manager = getSystemService(
+                        Context.DOWNLOAD_SERVICE
+                    ) as DownloadManager
+
+                    manager.enqueue(request)
+
+                    Toast.makeText(
+                        this@MainActivity,
+                        "بدأ تنزيل الملف",
+                        Toast.LENGTH_SHORT
+                    ).show()
+
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "تعذر تنزيل الملف",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
@@ -308,11 +304,10 @@ class MainActivity : AppCompatActivity() {
                 when (work.state) {
 
                     WorkInfo.State.RUNNING -> {
-                        val percent =
-                            work.progress.getInt(
-                                "progress",
-                                0
-                            )
+                        val percent = work.progress.getInt(
+                            "progress",
+                            0
+                        )
 
                         progressBar.progress = percent
                         statusText.text =
@@ -326,8 +321,7 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     WorkInfo.State.FAILED -> {
-                        statusText.text =
-                            "فشل التنزيل"
+                        statusText.text = "فشل التنزيل"
                     }
 
                     WorkInfo.State.ENQUEUED -> {
@@ -363,3 +357,4 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 }
+```
