@@ -1,4 +1,3 @@
-```kotlin
 package com.prav.ai.offline
 
 import android.Manifest
@@ -37,8 +36,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(16, 12, 16, 12)
         }
 
-        progressBar = ProgressBar(this, null,
-            android.R.attr.progressBarStyleHorizontal).apply {
+        progressBar = ProgressBar(
+            this,
+            null,
+            android.R.attr.progressBarStyleHorizontal
+        ).apply {
             max = 100
             progress = 0
         }
@@ -60,7 +62,9 @@ class MainActivity : AppCompatActivity() {
         layout.addView(statusText)
         layout.addView(progressBar)
         layout.addView(downloadButton)
-        layout.addView(webView,
+
+        layout.addView(
+            webView,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
@@ -77,7 +81,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33 &&
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(
                 this,
                 Manifest.permission.POST_NOTIFICATIONS
@@ -100,7 +105,9 @@ class MainActivity : AppCompatActivity() {
 
                 when (work.state) {
                     WorkInfo.State.RUNNING -> {
-                        val percent = work.progress.getInt("progress", 0)
+                        val percent =
+                            work.progress.getInt("progress", 0)
+
                         progressBar.progress = percent
                         statusText.text = "جاري التنزيل: $percent%"
                     }
@@ -138,4 +145,3 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 }
-```
