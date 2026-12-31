@@ -3,6 +3,8 @@ package com.prav.ai.offline
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
@@ -20,6 +22,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var input: EditText
     private lateinit var chatScroll: ScrollView
     private lateinit var modelStatus: TextView
+    private lateinit var connectionStatus: TextView
     private lateinit var aiEngine: LocalAiEngine
     private lateinit var displayName: String
     private val prefs by lazy { getSharedPreferences("prav_chat", MODE_PRIVATE) }
@@ -43,6 +46,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun isOnline(): Boolean = runCatching {
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return@runCatching false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return@runCatching false
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
+
+    override fun onResume() {
+        super.onResume()
+        if (::connectionStatus.isInitialized) {
+            val online = isOnline()
+            connectionStatus.text = if (online) "● متصل" else "● دون اتصال"
+            connectionStatus.setTextColor(if (online) Color.rgb(100, 220, 150) else Color.rgb(255, 174, 120))
+        }
+    }
     private fun bg(color: Int, stroke: Int = Color.TRANSPARENT, radius: Float = 18f) =
         GradientDrawable().apply {
             setColor(color)
@@ -117,8 +137,8 @@ class MainActivity : AppCompatActivity() {
         titleBox.addView(text("PRAV AI", 18f, white, true))
         titleBox.addView(text("مساعدك الذكي • دميمو", 10f, muted))
         header.addView(titleBox, LinearLayout.LayoutParams(0, dp(44), 1f))
-        header.addView(text("●", 12f, Color.rgb(100, 220, 150), true))
-        header.addView(text("  جاهزية التطبيق", 11f, muted))
+        connectionStatus = text(if (isOnline()) "● متصل" else "● دون اتصال", 11f, if (isOnline()) Color.rgb(100, 220, 150) else Color.rgb(255, 174, 120), true)
+        header.addView(connectionStatus)
         main.addView(header, LinearLayout.LayoutParams(-1, dp(56)))
 
         chatScroll = ScrollView(this).apply {
