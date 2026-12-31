@@ -12,6 +12,12 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ProgressBar
+import android.widget.TextView
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import androidx.work.WorkManager
+import androidx.work.WorkInfo
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -20,6 +26,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private lateinit var modelButton: TextView
+    private lateinit var modelStatus: TextView
     private val siteUrl = "https://domadaher-hue.github.io/prav-ai/"
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -27,6 +35,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(5, 4, 7)
         window.navigationBarColor = android.graphics.Color.rgb(5, 4, 7)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, true)
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
         val root = FrameLayout(this)
         webView = WebView(this).apply {
@@ -98,7 +108,50 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(webView, FrameLayout.LayoutParams(-1, -1))
         root.addView(progress, FrameLayout.LayoutParams(-1, dp(3)))
+        val downloadPanel = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.rgb(30, 20, 38))
+                setStroke(dp(1), Color.rgb(130, 75, 135))
+            }
+            elevation = dp(10).toFloat()
+        }
+        modelStatus = TextView(this).apply {
+            text = "النموذج المحلي غير محمّل"
+            textSize = 11f
+            setTextColor(Color.rgb(235, 205, 230))
+            gravity = android.view.Gravity.CENTER
+        }
+        modelButton = TextView(this).apply {
+            text = "⬇ تنزيل نموذج دميمو (491 MB)"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(255, 20, 147), Color.rgb(135, 90, 255))
+            ).apply { cornerRadius = dp(13).toFloat() }
+            setOnClickListener {
+                isEnabled = false
+                text = "جاري تجهيز التنزيل..."
+                ModelDownloadWorker.enqueue(this@MainActivity, BuildConfig.MODEL_URL, BuildConfig.MODEL_SHA256)
+                observeModelDownload()
+            }
+        }
+        downloadPanel.addView(modelStatus)
+        downloadPanel.addView(modelButton, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        val panelLp = FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END).apply {
+            marginEnd = dp(14)
+            bottomMargin = dp(14)
+        }
+        root.addView(downloadPanel, panelLp)
         setContentView(root)
+        observeModelDownload()
 
         if (savedInstanceState == null) webView.loadUrl(siteUrl) else webView.restoreState(savedInstanceState)
 
@@ -107,6 +160,55 @@ class MainActivity : AppCompatActivity() {
                 if (webView.canGoBack()) webView.goBack() else finish()
             }
         })
+    }
+
+    private fun observeModelDownload() {
+        WorkManager.getInstance(this)
+            .getWorkInfosForUniqueWorkLiveData("prav_model_download")
+            .observe(this) { infos ->
+                val info = infos?.firstOrNull()
+                val model = LocalAiEngine.getModelFile(this)
+                if (model.isFile && model.length() > 0L) {
+                    modelStatus.text = "النموذج محفوظ على الجهاز"
+                    modelButton.text = "✓ النموذج تم تنزيله"
+                    modelButton.isEnabled = false
+                    return@observe
+                }
+                if (info == null) {
+                    modelStatus.text = "النموذج المحلي غير محمّل"
+                    modelButton.text = "⬇ تنزيل نموذج دميمو (491 MB)"
+                    modelButton.isEnabled = true
+                    return@observe
+                }
+                when (info.state) {
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
+                        modelStatus.text = "في انتظار اتصال الإنترنت..."
+                        modelButton.text = "التنزيل في الانتظار"
+                        modelButton.isEnabled = false
+                    }
+                    WorkInfo.State.RUNNING -> {
+                        val percent = info.progress.getInt("progress", 0)
+                        modelStatus.text = if (percent > 0) "جاري تنزيل النموذج: $percent%" else "جاري الاتصال بمصدر النموذج..."
+                        modelButton.text = "جاري التنزيل $percent%"
+                        modelButton.isEnabled = false
+                    }
+                    WorkInfo.State.SUCCEEDED -> {
+                        modelStatus.text = "اكتمل تنزيل النموذج"
+                        modelButton.text = "✓ النموذج تم تنزيله"
+                        modelButton.isEnabled = false
+                    }
+                    WorkInfo.State.FAILED -> {
+                        modelStatus.text = "فشل التنزيل. اضغط لإعادة المحاولة"
+                        modelButton.text = "إعادة تنزيل النموذج"
+                        modelButton.isEnabled = true
+                    }
+                    WorkInfo.State.CANCELLED -> {
+                        modelStatus.text = "تم إلغاء التنزيل"
+                        modelButton.text = "إعادة تنزيل النموذج"
+                        modelButton.isEnabled = true
+                    }
+                }
+            }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
