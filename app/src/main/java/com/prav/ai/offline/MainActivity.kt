@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
             gravity = android.view.Gravity.CENTER
         }
         modelButton = TextView(this).apply {
-            text = "⬇ تنزيل نموذج دميمو (491 MB)"
+            text = "⬇ تنزيل نموذج دميمو (398 MB)"
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -145,9 +145,9 @@ class MainActivity : AppCompatActivity() {
         }
         downloadPanel.addView(modelStatus)
         downloadPanel.addView(modelButton, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        val panelLp = FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END).apply {
-            marginEnd = dp(14)
-            bottomMargin = dp(14)
+        val panelLp = FrameLayout.LayoutParams(-2, -2, android.view.Gravity.TOP or android.view.Gravity.END).apply {
+            marginEnd = dp(12)
+            topMargin = dp(76)
         }
         root.addView(downloadPanel, panelLp)
         setContentView(root)
