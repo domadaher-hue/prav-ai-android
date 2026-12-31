@@ -1,6 +1,9 @@
 package com.prav.ai.offline
 
 import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.provider.OpenableColumns
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
@@ -23,6 +26,10 @@ import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 import java.io.OutputStreamWriter
+import java.io.ByteArrayOutputStream
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -43,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val apiBase = "https://prav-ai-api-new.domadaher.workers.dev"
     private var registerMode = false
+    private var proActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +87,10 @@ class MainActivity : AppCompatActivity() {
         } else if (requestCode == 7102 && resultCode == RESULT_OK) {
             data?.data?.let { uri -> runCatching { writeConversationPdf(uri) }
                 .onFailure { Toast.makeText(this, "تعذر حفظ ملف PDF: " + (it.localizedMessage ?: "خطأ"), Toast.LENGTH_LONG).show() } }
+        } else if (requestCode == 7103 && resultCode == RESULT_OK) {
+            data?.data?.let { uri -> analyzePickedFile(uri) }
+        } else if (requestCode == 7104 && resultCode == RESULT_OK) {
+            data?.data?.let { uri -> uploadPaymentProof(uri) }
         }
     }
 
@@ -316,6 +328,8 @@ class MainActivity : AppCompatActivity() {
         rail.addView(history, railLp())
         val exportPdf = railButton("PDF", "تصدير المحادثة PDF") { createConversationPdf() }
         rail.addView(exportPdf, railLp())
+        rail.addView(railButton("📎", "تحليل ملف PDF أو نص") { chooseFileForAnalysis() }, railLp())
+        rail.addView(railButton("PRO", "اشتراك دميمو PRO") { showProCenter() }, railLp())
         val spacer = android.view.View(this)
         rail.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
         val avatar = TextView(this).apply {
@@ -506,7 +520,7 @@ class MainActivity : AppCompatActivity() {
                         "حل المسائل" -> "ساعدني أحل مسألة خطوة بخطوة"
                         "الترجمة" -> "ترجملي النص التالي"
                         "إنشاء الصور" -> "عايز أعمل صورة: "
-                        "تحليل الملفات" -> "عايز أحلل ملف: "
+                        "تحليل الملفات" -> { chooseFileForAnalysis(); return@setOnClickListener }
                         else -> ""
                     }
                     input.setText(prompt); input.setSelection(input.text.length); input.requestFocus()
@@ -519,6 +533,15 @@ class MainActivity : AppCompatActivity() {
             val rowLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
             welcome.addView(row, rowLp)
         }
+        val proInfo = TextView(this).apply {
+            text = "✨ دميمو PRO • إنشاء الصور • 50 جنيه / شهر"
+            textSize = 12f
+            setTextColor(Color.rgb(255, 174, 216))
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(12), dp(8), dp(8))
+            setOnClickListener { showProCenter() }
+        }
+        welcome.addView(proInfo, LinearLayout.LayoutParams(-1, -2))
         val download = TextView(this).apply {
             text = "تنزيل نموذج العمل دون إنترنت • نحو 491 MB"
             textSize = 11f
@@ -553,6 +576,75 @@ class MainActivity : AppCompatActivity() {
         return bubble
     }
 
+
+    private fun chooseFileForAnalysis() {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf","text/plain","text/markdown","text/csv"))
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        startActivityForResult(Intent.createChooser(intent,"اختار ملف PDF أو نص"),7103)
+    }
+
+    private fun choosePaymentProof() {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type="image/*"; addCategory(Intent.CATEGORY_OPENABLE) }
+        startActivityForResult(Intent.createChooser(intent,"اختار صورة إيصال التحويل"),7104)
+    }
+
+    private fun showProCenter() {
+        val token=authPrefs.getString("token",null)
+        apiExecutor.execute {
+            val status=runCatching { apiRequest("/api/account/subscription",null,token) }.getOrNull()
+            mainHandler.post {
+                proActive=status?.optBoolean("isPro",false)==true
+                val expiry=status?.optString("expiresAt").orEmpty()
+                val msg=if(proActive) "اشتراكك نشط حتى $expiry." else "اشترك في دميمو PRO مقابل 50 جنيهًا شهريًا.\nحوّل المبلغ إلى 01069323268 ثم ارفع صورة إثبات التحويل.\nلن يتفعل الاشتراك إلا بعد مراجعة المالك."
+                android.app.AlertDialog.Builder(this).setTitle(if(proActive) "دميمو PRO — نشط ✨" else "دميمو PRO")
+                    .setMessage(msg).setPositiveButton(if(proActive) "تمام" else "رفع إثبات التحويل") { _,_ -> if(!proActive) choosePaymentProof() }
+                    .setNegativeButton("إغلاق",null).show()
+            }
+        }
+    }
+
+    private fun uploadPaymentProof(uri: android.net.Uri) {
+        val token=authPrefs.getString("token",null)
+        apiExecutor.execute {
+            val result=runCatching {
+                val bitmap=contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) } ?: throw IllegalStateException("تعذر قراءة الصورة.")
+                val scaled=if(bitmap.width>1400 || bitmap.height>1400) { val ratio=minOf(1400f/bitmap.width,1400f/bitmap.height); android.graphics.Bitmap.createScaledBitmap(bitmap,(bitmap.width*ratio).toInt(),(bitmap.height*ratio).toInt(),true) } else bitmap
+                val output=ByteArrayOutputStream(); scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG,78,output)
+                val encoded=Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
+                apiRequest("/api/subscription/proof",JSONObject().put("imageData","data:image/jpeg;base64,$encoded").put("contentType","image/jpeg"),token)
+            }
+            mainHandler.post { Toast.makeText(this,result.fold({"تم إرسال إثبات الدفع للمراجعة."},{it.message ?: "تعذر رفع الإثبات."}),Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun analyzePickedFile(uri: android.net.Uri) {
+        val token=authPrefs.getString("token",null)
+        val fileName=contentResolver.query(uri,null,null,null,null)?.use { cur -> val i=cur.getColumnIndex(OpenableColumns.DISPLAY_NAME); if(i>=0 && cur.moveToFirst()) cur.getString(i) else "ملف" } ?: "ملف"
+        val waiting=addBubble("جارٍ قراءة وتحليل $fileName ...",false,false)
+        apiExecutor.execute {
+            val result=runCatching {
+                val extracted=contentResolver.openInputStream(uri).use { stream ->
+                    if(fileName.endsWith(".pdf",true)) { PDFBoxResourceLoader.init(applicationContext); PDDocument.load(stream).use { PDFTextStripper().getText(it) } }
+                    else stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                }
+                if(extracted.isBlank()) throw IllegalStateException("الملف لا يحتوي على نص قابل للقراءة.")
+                apiRequest("/api/ai/analyze",JSONObject().put("fileName",fileName).put("text",extracted.take(18000)),token).optString("reply")
+            }
+            mainHandler.post { waiting.text=result.getOrNull() ?: (result.exceptionOrNull()?.message ?: "تعذر تحليل الملف."); saveConversation(); chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) } }
+        }
+    }
+
+    private fun showGeneratedImage(dataUrl: String) {
+        val encoded=dataUrl.substringAfter("base64,","")
+        val bytes=runCatching { Base64.decode(encoded,Base64.DEFAULT) }.getOrNull() ?: return
+        val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size) ?: return
+        val image=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(8),dp(8),dp(8),dp(8)) }
+        android.app.AlertDialog.Builder(this).setTitle("صورة دميمو ✨").setView(image).setPositiveButton("إغلاق",null).show()
+    }
+
     private fun sendMessage() {
         val question = input.text.toString().trim()
         if (question.isEmpty()) return
@@ -562,25 +654,24 @@ class MainActivity : AppCompatActivity() {
         val waiting = addBubble("دميمو بيفكر...", false, false)
         val token = authPrefs.getString("token", null)
         apiExecutor.execute {
-            val answer = runCatching {
-                val body = JSONObject().put("stage", "التعليم المصري")
-                    .put("grade", "حسب سؤال الطالب").put("subject", "مساعد عام")
-                    .put("question", question)
-                val response = apiRequest("/api/ai/chat", body, token)
-                response.optString("reply").ifBlank { response.optString("answer") }
-            }.getOrNull()
-            if (!answer.isNullOrBlank()) {
-                mainHandler.post {
-                    waiting.text = answer
-                    saveConversation()
-                    chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+            val result = runCatching {
+                if (question.startsWith("عايز أعمل صورة:")) {
+                    val response = apiRequest("/api/ai/image", JSONObject().put("prompt", question.removePrefix("عايز أعمل صورة:").trim()), token)
+                    "IMAGE:" + response.optString("imageData")
+                } else {
+                    val body = JSONObject().put("stage", "التعليم المصري")
+                        .put("grade", "حسب سؤال الطالب").put("subject", "مساعد عام").put("question", question)
+                    val response = apiRequest("/api/ai/chat", body, token)
+                    response.optString("reply").ifBlank { response.optString("answer") }
                 }
-            } else {
-                aiEngine.askAsync(question) { localAnswer ->
-                    waiting.text = localAnswer
-                    saveConversation()
-                    chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
-                }
+            }
+            mainHandler.post {
+                val value = result.getOrNull()
+                if (value == null) waiting.text = result.exceptionOrNull()?.message ?: "تعذر تنفيذ الطلب."
+                else if (value.startsWith("IMAGE:")) { waiting.text = "تم إنشاء الصورة ✨"; showGeneratedImage(value.removePrefix("IMAGE:")) }
+                else waiting.text = value
+                saveConversation()
+                chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
             }
         }
     }
