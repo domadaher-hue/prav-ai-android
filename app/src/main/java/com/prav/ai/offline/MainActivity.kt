@@ -18,12 +18,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var content: LinearLayout
     private var current = "الرئيسية"
     private lateinit var aiEngine: LocalAiEngine
+    private lateinit var displayName: String
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(8, 7, 13)
         window.navigationBarColor = Color.rgb(8, 7, 13)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        displayName = intent.getStringExtra("user_name") ?: getSharedPreferences("prav_auth", MODE_PRIVATE).getString("user_name", null) ?: "ضيف"
         aiEngine = LocalAiEngine()
         buildApp()
         aiEngine.loadAsync(this) { ready ->
@@ -99,7 +101,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(12), dp(8), dp(12), dp(8))
         }
         top.addView(label("🇪🇬  ذكاء اصطناعي للتعليم المصري", 12f, white, true), LinearLayout.LayoutParams(0, dp(42), 1f))
-        top.addView(label("● متصل  |  Adam Abd Elrahman", 11f, Color.rgb(120, 235, 165), true))
+        top.addView(label("● متصل  |  $displayName", 11f, Color.rgb(120, 235, 165), true))
         main.addView(top, LinearLayout.LayoutParams(-1, dp(54)))
 
         val scroll = ScrollView(this).apply { isFillViewport = true }
@@ -143,7 +145,7 @@ class MainActivity : AppCompatActivity() {
     private fun showHome() {
         content.removeAllViews()
         content.addView(label("مرحباً بك مجدداً 👋", 27f, white, true))
-        content.addView(label("Adam Abd Elrahman", 20f, pink, true))
+        content.addView(label(displayName, 20f, pink, true))
         content.addView(label("اسأل أي سؤال دراسي... وأنا هنا دائماً لمساعدتك ❤️", 14f, muted))
         val robot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
