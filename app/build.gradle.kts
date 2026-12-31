@@ -14,8 +14,8 @@ android {
         versionCode = 2
         versionName = "1.1"
 
-        buildConfigField("String", "MODEL_URL", "\"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf\"")
-        buildConfigField("String", "MODEL_SHA256", "\"\"")
+        buildConfigField("String", "MODEL_URL", "\"https://huggingface.co/Mungert/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-q4_k_m.gguf\"")
+        buildConfigField("String", "MODEL_SHA256", "\"9c2eaa626149ec66d39e2ef3f7caf317db95b71123687148af3d8a2cf8c69287\"")
 
         ndk {
             abiFilters += "arm64-v8a"
