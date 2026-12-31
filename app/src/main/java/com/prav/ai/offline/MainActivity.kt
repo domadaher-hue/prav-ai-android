@@ -17,13 +17,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var input: EditText
     private lateinit var content: LinearLayout
     private var current = "الرئيسية"
+    private lateinit var aiEngine: LocalAiEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(8, 7, 13)
         window.navigationBarColor = Color.rgb(8, 7, 13)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        aiEngine = LocalAiEngine()
         buildApp()
+        aiEngine.loadAsync(this) { ready ->
+            if (ready) Toast.makeText(this, "المدرس الذكي المحلي جاهز للعمل دون إنترنت", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun bg(color: Int, stroke: Int = Color.TRANSPARENT, radius: Float = 20f): GradientDrawable =
@@ -184,6 +189,11 @@ class MainActivity : AppCompatActivity() {
         content.addView(messages)
     }
 
+    override fun onDestroy() {
+        if (::aiEngine.isInitialized) aiEngine.close()
+        super.onDestroy()
+    }
+
     private fun sendMessage() {
         val question = input.text.toString().trim()
         if (question.isEmpty()) return
@@ -197,6 +207,15 @@ class MainActivity : AppCompatActivity() {
         val lp = LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(8)
         messages.addView(bubble, lp)
         input.text.clear()
-        Toast.makeText(this, "تم استلام رسالتك — ربط المساعد الذكي قيد الإعداد", Toast.LENGTH_LONG).show()
+        val waiting = label("دميمو يفكر الآن...", 14f, Color.rgb(255, 160, 210))
+        val answerLp = LinearLayout.LayoutParams(-1, -2)
+        answerLp.topMargin = dp(8)
+        messages.addView(waiting, answerLp)
+        aiEngine.askAsync(question) { answer ->
+            waiting.text = answer
+            waiting.setTextColor(white)
+            waiting.setPadding(dp(14), dp(12), dp(14), dp(12))
+            waiting.background = bg(Color.rgb(25, 35, 31), Color.rgb(65, 145, 105), 16f)
+        }
     }
 }
