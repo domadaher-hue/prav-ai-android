@@ -31,6 +31,7 @@ class MainActivity : AppCompatActivity() {
         val root = FrameLayout(this)
         webView = WebView(this).apply {
             setBackgroundColor(android.graphics.Color.rgb(5, 4, 7))
+            overScrollMode = View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
@@ -49,6 +50,19 @@ class MainActivity : AppCompatActivity() {
                         try { startActivity(Intent(Intent.ACTION_VIEW, url)); true }
                         catch (_: Exception) { false }
                     }
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    view?.evaluateJavascript("""
+                        (function(){
+                          var id='prav-android-screen-fix';
+                          if(document.getElementById(id)) return;
+                          var s=document.createElement('style'); s.id=id;
+                          s.textContent='html,body{width:100%;max-width:100%;overflow-x:hidden!important;margin:0!important;}body{min-height:100vh;min-height:100dvh;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom);}#prav-layout{width:100%!important;max-width:1720px!important;min-width:0!important;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box!important;}#prav-main,#prav-app-content{min-width:0!important;max-width:100%!important;}img,video,canvas,iframe{max-width:100%;}';
+                          document.head.appendChild(s);
+                        })();
+                    """.trimIndent(), null)
                 }
             }
             webChromeClient = object : WebChromeClient() {
