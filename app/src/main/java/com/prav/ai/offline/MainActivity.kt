@@ -8,6 +8,10 @@ import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.*
@@ -50,6 +54,82 @@ class MainActivity : AppCompatActivity() {
         if (!token.isNullOrBlank()) verifySession(token) else showAuthScreen()
     }
 
+
+
+    private fun startVoiceInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "اتكلم ودميمو هيكتب كلامك")
+        }
+        try { startActivityForResult(intent, 7101) }
+        catch (_: Exception) { Toast.makeText(this, "الإملاء الصوتي غير متاح على الجهاز حالياً", Toast.LENGTH_LONG).show() }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 7101 && resultCode == RESULT_OK) {
+            val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                val existing = input.text.toString()
+                input.setText(if (existing.isBlank()) spoken else "$existing $spoken")
+                input.setSelection(input.text.length)
+            }
+        } else if (requestCode == 7102 && resultCode == RESULT_OK) {
+            data?.data?.let { uri -> runCatching { writeConversationPdf(uri) }
+                .onFailure { Toast.makeText(this, "تعذر حفظ ملف PDF: " + (it.localizedMessage ?: "خطأ"), Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun createConversationPdf() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_TITLE, "PRAV-AI-Conversation.pdf")
+        }
+        startActivityForResult(intent, 7102)
+    }
+
+    private fun writeConversationPdf(uri: android.net.Uri) {
+        val pdf = PdfDocument()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13f; color = Color.BLACK }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 20f; color = Color.rgb(190, 20, 120); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        var pageNumber = 1
+        var page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+        var canvas = page.canvas
+        canvas.drawText("PRAV AI - Damimo Conversation", 36f, 48f, titlePaint)
+        var y = 82f
+        val content = (0 until messages.childCount).mapNotNull { index ->
+            (messages.getChildAt(index) as? TextView)?.text?.toString()?.takeIf { it.isNotBlank() && it != "دميمو بيفكر..." }
+        }
+        content.forEach { line ->
+            val words = line.split(Regex("\\s+"))
+            var current = ""
+            val wrapped = mutableListOf<String>()
+            words.forEach { word ->
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                if (paint.measureText(candidate) > 510f && current.isNotEmpty()) { wrapped.add(current); current = word }
+                else current = candidate
+            }
+            if (current.isNotEmpty()) wrapped.add(current)
+            wrapped.forEach { segment ->
+                if (y > 790f) {
+                    pdf.finishPage(page)
+                    pageNumber++
+                    page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+                    canvas = page.canvas
+                    y = 55f
+                }
+                canvas.drawText(segment, 559f - paint.measureText(segment), y, paint)
+                y += 21f
+            }
+            y += 10f
+        }
+        pdf.finishPage(page)
+        contentResolver.openOutputStream(uri)?.use { pdf.writeTo(it) } ?: throw IllegalStateException("تعذر فتح الملف للحفظ")
+        pdf.close()
+        Toast.makeText(this, "تم حفظ المحادثة بصيغة PDF", Toast.LENGTH_LONG).show()
+    }
 
     private fun apiRequest(path: String, body: JSONObject?, token: String? = null): JSONObject {
         val connection = (URL(apiBase + path).openConnection() as HttpURLConnection).apply {
@@ -231,9 +311,7 @@ class MainActivity : AppCompatActivity() {
         rail.addView(brand, LinearLayout.LayoutParams(dp(46), dp(46)))
         val newChat = railButton("＋", "محادثة جديدة") { clearConversation() }
         rail.addView(newChat, railLp())
-        val history = railButton("◷", "المحادثات") {
-            Toast.makeText(this, "المحادثة الحالية محفوظة على هذا الجهاز", Toast.LENGTH_SHORT).show()
-        }
+        val history = railButton("PDF", "حفظ المحادثة PDF") { createConversationPdf() }
         rail.addView(history, railLp())
         val spacer = android.view.View(this)
         rail.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
@@ -307,6 +385,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
         composer.addView(input, LinearLayout.LayoutParams(0, dp(48), 1f))
+        val mic = TextView(this).apply {
+            text = "🎙"; textSize = 18f; setTextColor(white); gravity = Gravity.CENTER
+            background = bg(Color.rgb(53, 37, 60), Color.rgb(112, 75, 117), 15f)
+            contentDescription = "إملاء صوتي"
+            setOnClickListener { startVoiceInput() }
+        }
+        composer.addView(mic, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(6) })
         val send = TextView(this).apply {
             text = "↑"
             textSize = 25f
