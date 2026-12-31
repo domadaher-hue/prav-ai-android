@@ -47,7 +47,10 @@ class LocalAiEngine {
                 } else if (!loaded) {
                     "النموذج المحلي غير محمّل بعد. نزّل ملف النموذج أولاً ثم أعد المحاولة."
                 } else {
-                    nativeGenerate(question, 384).ifBlank {
+                    nativeGenerate(
+                        "<|im_start|>system\\nأنت دميمو، مساعد تعليمي عربي داخل PRAV AI. أجب بالعربية المصرية الواضحة، واشرح خطوة بخطوة عند الحاجة، وكن دقيقاً ولا تخترع معلومات. إذا كان السؤال بالإنجليزية فأجب بالإنجليزية.\\n<|im_end|>\\n<|im_start|>user\\n$question\\n<|im_end|>\\n<|im_start|>assistant\\n",
+                        384
+                    ).ifBlank {
                         "لم أتمكن من إنشاء إجابة. جرّب صياغة السؤال بطريقة أخرى."
                     }
                 }
