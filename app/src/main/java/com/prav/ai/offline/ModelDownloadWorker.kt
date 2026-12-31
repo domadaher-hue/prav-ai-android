@@ -73,6 +73,7 @@ class ModelDownloadWorker(
             val finalFile = File(modelDir, "model.gguf")
 
             var downloaded = if (partFile.exists()) partFile.length() else 0L
+            var lastReportedPercent = -1
 
             val connection =
                 (URL(modelUrl).openConnection() as HttpURLConnection).apply {
@@ -129,11 +130,11 @@ class ModelDownloadWorker(
                             0
                         }
 
-                        setProgress(
-                            androidx.work.workDataOf("progress" to percent)
-                        )
-
-                        setForeground(createForegroundInfo(percent))
+                        if (percent != lastReportedPercent) {
+                            lastReportedPercent = percent
+                            setProgress(androidx.work.workDataOf("progress" to percent))
+                            setForeground(createForegroundInfo(percent))
+                        }
                     }
                 }
             }
