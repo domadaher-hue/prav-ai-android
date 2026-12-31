@@ -198,6 +198,7 @@ class MainActivity : AppCompatActivity() {
     private fun showWelcome() {
         messages.removeAllViews()
         val welcome = LinearLayout(this).apply {
+            tag = "welcome"
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(20), dp(10), dp(12))
