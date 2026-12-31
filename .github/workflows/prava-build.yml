@@ -7,6 +7,10 @@ on:
       - liquid-glass-webview
   workflow_dispatch:
 
+concurrency:
+  group: prav-ai-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
