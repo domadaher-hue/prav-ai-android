@@ -438,7 +438,7 @@ class MainActivity : AppCompatActivity() {
                     .put("grade", "حسب سؤال الطالب").put("subject", "مساعد عام")
                     .put("question", question)
                 val response = apiRequest("/api/ai/chat", body, token)
-                response.optString("answer").ifBlank { response.optString("reply") }
+                response.optString("reply").ifBlank { response.optString("answer") }
             }.getOrNull()
             if (!answer.isNullOrBlank()) {
                 mainHandler.post {
