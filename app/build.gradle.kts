@@ -11,8 +11,8 @@ android {
         applicationId = "com.prav.ai.offline"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
 
         buildConfigField("String", "MODEL_URL", "\"https://huggingface.co/Mungert/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-q4_k_m.gguf\"")
         buildConfigField("String", "MODEL_SHA256", "\"9c2eaa626149ec66d39e2ef3f7caf317db95b71123687148af3d8a2cf8c69287\"")
