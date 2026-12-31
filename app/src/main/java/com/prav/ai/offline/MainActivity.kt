@@ -8,6 +8,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.work.WorkManager
+import androidx.work.WorkInfo
 
 class MainActivity : AppCompatActivity() {
     private val pink = Color.rgb(255, 20, 147)
@@ -19,6 +21,7 @@ class MainActivity : AppCompatActivity() {
     private var current = "الرئيسية"
     private lateinit var aiEngine: LocalAiEngine
     private lateinit var displayName: String
+    private lateinit var modelStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,8 +31,9 @@ class MainActivity : AppCompatActivity() {
         displayName = intent.getStringExtra("user_name") ?: getSharedPreferences("prav_auth", MODE_PRIVATE).getString("user_name", null) ?: "ضيف"
         aiEngine = LocalAiEngine()
         buildApp()
+        observeModelDownload()
         aiEngine.loadAsync(this) { ready ->
-            if (ready) Toast.makeText(this, "المدرس الذكي المحلي جاهز للعمل دون إنترنت", Toast.LENGTH_SHORT).show()
+            modelStatus.text = if (ready) "● النموذج جاهز — يعمل دون إنترنت" else "النموذج غير محمّل بعد"
         }
     }
 
@@ -147,6 +151,29 @@ class MainActivity : AppCompatActivity() {
         content.addView(label("مرحباً بك مجدداً 👋", 27f, white, true))
         content.addView(label(displayName, 20f, pink, true))
         content.addView(label("اسأل أي سؤال دراسي... وأنا هنا دائماً لمساعدتك ❤️", 14f, muted))
+        modelStatus = label("جاري فحص النموذج المحلي...", 12f, muted, true)
+        modelStatus.setPadding(dp(8), dp(10), dp(8), dp(10))
+        content.addView(modelStatus)
+        val downloadModel = TextView(this).apply {
+            text = "⬇  تحميل نموذج دميمو العربي (حوالي 491 MB)"
+            textSize = 13f
+            setTextColor(white)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = bg(Color.rgb(76, 22, 59), pink, 16f)
+            setOnClickListener {
+                if (BuildConfig.MODEL_URL.isBlank()) {
+                    Toast.makeText(this@MainActivity, "رابط النموذج غير مضبوط في هذه النسخة", Toast.LENGTH_LONG).show()
+                } else {
+                    ModelDownloadWorker.enqueue(this@MainActivity, BuildConfig.MODEL_URL, BuildConfig.MODEL_SHA256)
+                    modelStatus.text = "بدأ تنزيل النموذج — يمكنك الخروج وسيستمر في الخلفية"
+                    Toast.makeText(this@MainActivity, "بدأ تنزيل النموذج في الخلفية", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        val downloadLp = LinearLayout.LayoutParams(-1, dp(48))
+        downloadLp.topMargin = dp(10)
+        content.addView(downloadModel, downloadLp)
         val robot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -178,6 +205,29 @@ class MainActivity : AppCompatActivity() {
         content.addView(label("ابدأ محادثة جديدة مع المدرس الذكي", 15f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(8)) })
         messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(messages)
+    }
+
+    private fun observeModelDownload() {
+        WorkManager.getInstance(this)
+            .getWorkInfosForUniqueWorkLiveData("prav_model_download")
+            .observe(this) { infos ->
+                val info = infos.firstOrNull() ?: return@observe
+                when (info.state) {
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING -> {
+                        val progress = info.progress.getInt("progress", 0)
+                        if (::modelStatus.isInitialized) modelStatus.text = "جاري تنزيل النموذج: $progress%"
+                    }
+                    WorkInfo.State.SUCCEEDED -> {
+                        if (::modelStatus.isInitialized) modelStatus.text = "اكتمل التنزيل — جاري تشغيل النموذج..."
+                        aiEngine.loadAsync(this) { ready ->
+                            if (::modelStatus.isInitialized) modelStatus.text =
+                                if (ready) "● دميمو جاهز للعمل دون إنترنت" else "تم التنزيل لكن تعذّر تحميل النموذج"
+                        }
+                    }
+                    WorkInfo.State.FAILED -> if (::modelStatus.isInitialized) modelStatus.text = "فشل التنزيل — حاول مرة أخرى"
+                    else -> Unit
+                }
+            }
     }
 
     private fun showSection(name: String) {
