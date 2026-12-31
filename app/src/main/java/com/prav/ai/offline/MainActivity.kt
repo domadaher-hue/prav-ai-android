@@ -1,270 +1,202 @@
 package com.prav.ai.offline
 
-import android.app.DownloadManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.os.Environment
-import android.webkit.CookieManager
-import android.webkit.URLUtil
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
-import android.widget.Toast
+import android.view.Gravity
+import android.view.View
+import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
-
-    private lateinit var webView: WebView
-    private lateinit var statusText: TextView
-    private lateinit var progressBar: ProgressBar
-
-    private var fileCallback:
-        android.webkit.ValueCallback<Array<Uri>>? = null
-
-    private val FILE_REQUEST = 2001
+    private val pink = Color.rgb(255, 20, 147)
+    private val white = Color.WHITE
+    private val muted = Color.rgb(184, 174, 195)
+    private lateinit var messages: LinearLayout
+    private lateinit var input: EditText
+    private lateinit var content: LinearLayout
+    private var current = "الرئيسية"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(8, 7, 13)
+        window.navigationBarColor = Color.rgb(8, 7, 13)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        buildApp()
+    }
 
-        val layout = LinearLayout(this).apply {
+    private fun bg(color: Int, stroke: Int = Color.TRANSPARENT, radius: Float = 20f): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            if (stroke != Color.TRANSPARENT) setStroke(dp(1), stroke)
+        }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
+
+    private fun label(text: String, size: Float, color: Int = white, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            this.text = text
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+    private fun buildApp() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.rgb(8, 7, 13))
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val sidebar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(android.graphics.Color.BLACK)
+            setPadding(dp(12), dp(18), dp(12), dp(14))
+            background = bg(Color.rgb(17, 14, 23), Color.rgb(75, 35, 67), 22f)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-
-        statusText = TextView(this).apply {
-            text = "PRAV AI - by adam daher"
-            textSize = 17f
-            setTextColor(android.graphics.Color.WHITE)
-            setPadding(16, 14, 16, 14)
-        }
-
-        progressBar = ProgressBar(
-            this,
-            null,
-            android.R.attr.progressBarStyleHorizontal
-        ).apply {
-            max = 100
-            progress = 0
-        }
-
-        val downloadButton = Button(this).apply {
-            text = "PRAV AI"
-            setOnClickListener {
-                webView.reload()
+        sidebar.addView(label("♟  PRAV AI", 23f, pink, true), LinearLayout.LayoutParams(-1, dp(42)))
+        sidebar.addView(label("المدرس الذكي", 12f, muted), LinearLayout.LayoutParams(-1, dp(28)))
+        val navItems = listOf("الرئيسية", "المدرس الذكي", "دميمو  👑", "المترجم الإنجليزي", "مخطط المذاكرة", "الأدوات التعليمية", "محادثاتي", "الإعدادات")
+        navItems.forEach { item ->
+            val b = TextView(this).apply {
+                text = item
+                textSize = 14f
+                setTextColor(if (item == current) white else muted)
+                gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+                setPadding(dp(12), 0, dp(10), 0)
+                background = if (item == current) bg(Color.rgb(62, 20, 49), pink, 13f) else bg(Color.TRANSPARENT)
+                setOnClickListener { showSection(item) }
             }
+            val lp = LinearLayout.LayoutParams(-1, dp(47)); lp.topMargin = dp(5)
+            sidebar.addView(b, lp)
         }
-
-        webView = WebView(this).apply {
-
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = true
-            settings.allowContentAccess = true
-            settings.loadsImagesAutomatically = true
-            settings.javaScriptCanOpenWindowsAutomatically = true
-
-            webViewClient = object : WebViewClient() {
-
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): Boolean {
-                    return false
-                }
-
-                override fun onPageStarted(
-                    view: WebView?,
-                    url: String?,
-                    favicon: android.graphics.Bitmap?
-                ) {
-                    progressBar.visibility = android.view.View.VISIBLE
-                    statusText.text = "جاري تشغيل PRAV AI..."
-                }
-
-                override fun onPageFinished(
-                    view: WebView?,
-                    url: String?
-                ) {
-                    progressBar.visibility = android.view.View.GONE
-                    statusText.text = "PRAV AI جاهز"
-                }
-            }
-
-            webChromeClient = object : WebChromeClient() {
-
-                override fun onProgressChanged(
-                    view: WebView?,
-                    newProgress: Int
-                ) {
-                    progressBar.progress = newProgress
-                }
-
-                override fun onShowFileChooser(
-                    webView: WebView?,
-                    callback: android.webkit.ValueCallback<Array<Uri>>?,
-                    params: FileChooserParams?
-                ): Boolean {
-
-                    fileCallback?.onReceiveValue(null)
-                    fileCallback = callback
-
-                    val intent = params?.createIntent()
-                        ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                            type = "*/*"
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                        }
-
-                    return try {
-                        startActivityForResult(intent, FILE_REQUEST)
-                        true
-                    } catch (e: Exception) {
-                        fileCallback?.onReceiveValue(null)
-                        fileCallback = null
-                        Toast.makeText(
-                            this@MainActivity,
-                            "تعذر فتح الملفات",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        false
-                    }
-                }
-            }
-
-            setDownloadListener {
-                    url,
-                    userAgent,
-                    contentDisposition,
-                    mimeType,
-                    _ ->
-
-                try {
-                    val request = DownloadManager.Request(
-                        Uri.parse(url)
-                    )
-
-                    val fileName = URLUtil.guessFileName(
-                        url,
-                        contentDisposition,
-                        mimeType
-                    )
-
-                    request.setTitle(fileName)
-                    request.setDescription("تحميل من PRAV AI")
-                    request.setMimeType(mimeType)
-
-                    request.addRequestHeader(
-                        "Cookie",
-                        CookieManager.getInstance().getCookie(url) ?: ""
-                    )
-
-                    request.addRequestHeader(
-                        "User-Agent",
-                        userAgent
-                    )
-
-                    request.setNotificationVisibility(
-                        DownloadManager.Request
-                            .VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                    )
-
-                    request.setDestinationInExternalPublicDir(
-                        Environment.DIRECTORY_DOWNLOADS,
-                        fileName
-                    )
-
-                    val manager = getSystemService(
-                        Context.DOWNLOAD_SERVICE
-                    ) as DownloadManager
-
-                    manager.enqueue(request)
-
-                    Toast.makeText(
-                        this@MainActivity,
-                        "بدأ تحميل الملف",
-                        Toast.LENGTH_SHORT
-                    ).show()
-
-                } catch (e: Exception) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "فشل تحميل الملف",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
+        val spacer = View(this); sidebar.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
+        val owner = label("♛  لوحة المالك", 14f, Color.rgb(255, 210, 90), true).apply {
+            gravity = Gravity.CENTER
+            background = bg(Color.rgb(45, 34, 15), Color.rgb(180, 130, 35), 14f)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
         }
+        sidebar.addView(owner, LinearLayout.LayoutParams(-1, dp(48)))
+        sidebar.addView(label("معاً نحو مستقبل أفضل\nby adam daher", 11f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
 
-        layout.addView(statusText)
-        layout.addView(progressBar)
-        layout.addView(downloadButton)
+        val main = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(14), dp(12), dp(14), dp(10))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = bg(Color.rgb(20, 17, 27), Color.rgb(65, 46, 67), 16f)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        top.addView(label("🇪🇬  ذكاء اصطناعي للتعليم المصري", 12f, white, true), LinearLayout.LayoutParams(0, dp(42), 1f))
+        top.addView(label("● متصل  |  Adam Abd Elrahman", 11f, Color.rgb(120, 235, 165), true))
+        main.addView(top, LinearLayout.LayoutParams(-1, dp(54)))
 
-        layout.addView(
-            webView,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        )
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(14), dp(2), dp(12)) }
+        scroll.addView(content)
+        main.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        setContentView(layout)
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = bg(Color.rgb(24, 20, 31), Color.rgb(105, 43, 85), 22f)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+        }
+        val attach = label("🎙  ▧  📎", 18f, muted).apply { gravity = Gravity.CENTER }
+        composer.addView(attach, LinearLayout.LayoutParams(dp(76), dp(48)))
+        input = EditText(this).apply {
+            hint = "اكتب رسالتك هنا..."
+            setHintTextColor(Color.rgb(145, 133, 151))
+            setTextColor(white)
+            textSize = 14f
+            background = null
+            singleLine = false
+            maxLines = 3
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        composer.addView(input, LinearLayout.LayoutParams(0, dp(48), 1f))
+        val send = TextView(this).apply {
+            text = "➤"; textSize = 21f; setTextColor(white); gravity = Gravity.CENTER
+            background = bg(pink, Color.rgb(255, 120, 190), 16f)
+            setOnClickListener { sendMessage() }
+        }
+        composer.addView(send, LinearLayout.LayoutParams(dp(46), dp(44)))
+        main.addView(composer, LinearLayout.LayoutParams(-1, dp(58)))
 
-        webView.loadUrl(
-            "https://domadaher-hue.github.io/prav-ai/"
-        )
+        root.addView(sidebar, LinearLayout.LayoutParams(dp(218), -1))
+        root.addView(main, LinearLayout.LayoutParams(0, -1, 1f))
+        setContentView(root)
+        showHome()
     }
 
-    @Deprecated("Deprecated in Android")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
-        super.onActivityResult(
-            requestCode,
-            resultCode,
-            data
-        )
-
-        if (requestCode == FILE_REQUEST) {
-
-            val result = if (
-                resultCode == RESULT_OK && data != null
-            ) {
-                WebChromeClient.FileChooserParams
-                    .parseResult(resultCode, data)
-            } else {
-                null
+    private fun showHome() {
+        content.removeAllViews()
+        content.addView(label("مرحباً بك مجدداً 👋", 27f, white, true))
+        content.addView(label("Adam Abd Elrahman", 20f, pink, true))
+        content.addView(label("اسأل أي سؤال دراسي... وأنا هنا دائماً لمساعدتك ❤️", 14f, muted))
+        val robot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = bg(Color.rgb(29, 19, 34), Color.rgb(100, 46, 89), 24f)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        robot.addView(label("🎓", 30f, white).apply { gravity = Gravity.CENTER })
+        robot.addView(label("🤖", 76f, white, true).apply { gravity = Gravity.CENTER })
+        robot.addView(label("PRAV AI  •  دميمو", 15f, pink, true).apply { gravity = Gravity.CENTER })
+        robot.addView(label("رفيقك في رحلة التعلّم", 12f, muted).apply { gravity = Gravity.CENTER })
+        val robotLp = LinearLayout.LayoutParams(-1, dp(190)); robotLp.topMargin = dp(16); robotLp.bottomMargin = dp(12)
+        content.addView(robot, robotLp)
+        val cards = listOf("🤖\nالأدوات التعليمية", "▦\nالجدول الدراسي", "📅\nمخطط المذاكرة", "👑\nالدرس السابق")
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        cards.forEachIndexed { index, text ->
+            val card = TextView(this).apply {
+                this.text = text
+                textSize = 15f
+                setTextColor(white)
+                gravity = Gravity.CENTER
+                background = bg(Color.rgb(25, 21, 32), if (index == 3) Color.rgb(207, 160, 53) else Color.rgb(90, 42, 78), 18f)
+                setOnClickListener { showSection(text.substringAfter("\n")) }
             }
-
-            fileCallback?.onReceiveValue(result)
-            fileCallback = null
+            val lp = LinearLayout.LayoutParams(0, dp(104), 1f); lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+            (if (index < 2) row1 else row2).addView(card, lp)
         }
+        content.addView(row1); content.addView(row2)
+        content.addView(label("ابدأ محادثة جديدة مع المدرس الذكي", 15f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(8)) })
+        messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(messages)
     }
 
-    override fun onBackPressed() {
-        if (::webView.isInitialized && webView.canGoBack()) {
-            webView.goBack()
-        } else {
-            super.onBackPressed()
-        }
+    private fun showSection(name: String) {
+        current = name
+        if (name == "الرئيسية") { showHome(); return }
+        content.removeAllViews()
+        content.addView(label(name, 25f, pink, true))
+        content.addView(label("أهلاً بك في $name", 16f, white, true))
+        content.addView(label("اكتب طلبك في الشريط بالأسفل للبدء.", 14f, muted))
+        messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(messages)
     }
 
-    override fun onDestroy() {
-        fileCallback?.onReceiveValue(null)
-        fileCallback = null
-
-        if (::webView.isInitialized) {
-            webView.destroy()
+    private fun sendMessage() {
+        val question = input.text.toString().trim()
+        if (question.isEmpty()) return
+        val bubble = TextView(this).apply {
+            text = question
+            textSize = 15f
+            setTextColor(white)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = bg(Color.rgb(57, 25, 49), pink, 16f)
         }
-
-        super.onDestroy()
+        val lp = LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(8)
+        messages.addView(bubble, lp)
+        input.text.clear()
+        Toast.makeText(this, "تم استلام رسالتك — ربط المساعد الذكي قيد الإعداد", Toast.LENGTH_LONG).show()
     }
 }
