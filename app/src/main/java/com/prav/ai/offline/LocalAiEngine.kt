@@ -20,6 +20,7 @@ class LocalAiEngine {
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var loaded = false
+    private val nativeLock = Any()
 
     external fun nativeLoad(path: String): Boolean
     external fun nativeGenerate(prompt: String, maxTokens: Int): String
@@ -37,6 +38,17 @@ class LocalAiEngine {
             }
             mainHandler.post { callback(success) }
         }
+    }
+
+    fun isReady(): Boolean = loaded
+
+    fun askBlocking(question: String): String = synchronized(nativeLock) {
+        if (!libraryReady) return@synchronized "محرك الذكاء الاصطناعي المحلي غير متاح في هذه النسخة."
+        if (!loaded) return@synchronized "النموذج لم يجهز بعد. انتظر اكتمال تحميله ثم أعد المحاولة."
+        nativeGenerate(
+            "<|im_start|>system\\nأنت دميمو، مساعد تعليمي مصري. أجب بالعربية الواضحة وبشرح مناسب للطالب، وكن دقيقاً.\\n<|im_end|>\\n<|im_start|>user\\n$question\\n<|im_end|>\\n<|im_start|>assistant\\n",
+            384
+        ).ifBlank { "لم أتمكن من إنشاء إجابة. جرّب صياغة السؤال بطريقة أخرى." }
     }
 
     fun askAsync(question: String, callback: (String) -> Unit) {
