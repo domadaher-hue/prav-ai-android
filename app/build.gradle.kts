@@ -14,7 +14,7 @@ android {
         versionCode = 2
         versionName = "1.1"
 
-        buildConfigField("String", "MODEL_URL", "\"\"")
+        buildConfigField("String", "MODEL_URL", "\"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf\"")
         buildConfigField("String", "MODEL_SHA256", "\"\"")
 
         ndk {
