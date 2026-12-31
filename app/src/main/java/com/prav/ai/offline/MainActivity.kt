@@ -19,6 +19,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.work.WorkManager
 import androidx.work.WorkInfo
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 import java.io.OutputStreamWriter
@@ -311,8 +312,10 @@ class MainActivity : AppCompatActivity() {
         rail.addView(brand, LinearLayout.LayoutParams(dp(46), dp(46)))
         val newChat = railButton("＋", "محادثة جديدة") { clearConversation() }
         rail.addView(newChat, railLp())
-        val history = railButton("PDF", "حفظ المحادثة PDF") { createConversationPdf() }
+        val history = railButton("☷", "سجل المحادثات") { showHistory() }
         rail.addView(history, railLp())
+        val exportPdf = railButton("PDF", "تصدير المحادثة PDF") { createConversationPdf() }
+        rail.addView(exportPdf, railLp())
         val spacer = android.view.View(this)
         rail.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
         val avatar = TextView(this).apply {
@@ -583,9 +586,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun clearConversation() {
-        prefs.edit().remove("conversation").apply()
+        val current = prefs.getString("conversation", "").orEmpty()
+        if (current.isNotBlank()) {
+            val history = runCatching { JSONArray(prefs.getString("history", "[]")) }.getOrElse { JSONArray() }
+            val entry = JSONObject().put("title", current.lineSequence().firstOrNull().orEmpty().take(48))
+                .put("content", current).put("time", System.currentTimeMillis())
+            history.put(entry)
+            val trimmed = JSONArray()
+            for (i in (history.length() - 20).coerceAtLeast(0) until history.length()) trimmed.put(history.getJSONObject(i))
+            prefs.edit().putString("history", trimmed.toString()).remove("conversation").apply()
+        } else {
+            prefs.edit().remove("conversation").apply()
+        }
         showWelcome()
         Toast.makeText(this, "بدأت محادثة جديدة", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showHistory() {
+        val history = runCatching { JSONArray(prefs.getString("history", "[]")) }.getOrElse { JSONArray() }
+        if (history.length() == 0) {
+            android.app.AlertDialog.Builder(this).setTitle("سجل المحادثات")
+                .setMessage("لسه مفيش محادثات محفوظة. اضغط محادثة جديدة بعد ما تخلص كلامك عشان تتحفظ هنا.")
+                .setPositiveButton("تمام", null).show()
+            return
+        }
+        val entries = (0 until history.length()).map { history.getJSONObject(history.length() - 1 - it) }
+        val labels = entries.mapIndexed { index, item ->
+            "${index + 1}. ${item.optString("title", "محادثة سابقة")}"
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("محادثاتك السابقة")
+            .setItems(labels) { _, which ->
+                val content = entries[which].optString("content")
+                prefs.edit().putString("conversation", content).apply()
+                restoreConversation()
+                Toast.makeText(this, "تم فتح المحادثة المحفوظة", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إغلاق", null).show()
     }
 
     private fun saveConversation() {
