@@ -338,7 +338,7 @@ class MainActivity : AppCompatActivity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = bg(Color.rgb(20, 17, 27), Color.rgb(65, 46, 67), 18f)
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.rgb(39, 25, 48), Color.rgb(17, 22, 37))).apply { cornerRadius = dp(18).toFloat(); setStroke(dp(1), Color.rgb(83, 58, 99)) }
             setPadding(dp(13), dp(5), dp(13), dp(5))
         }
         val titleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -364,7 +364,7 @@ class MainActivity : AppCompatActivity() {
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = bg(Color.rgb(25, 21, 32), Color.rgb(112, 48, 91), 24f)
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.rgb(35, 25, 45), Color.rgb(18, 22, 36))).apply { cornerRadius = dp(25).toFloat(); setStroke(dp(1), Color.rgb(143, 66, 122)) }
             setPadding(dp(8), dp(5), dp(8), dp(5))
         }
         input = EditText(this).apply {
@@ -436,44 +436,84 @@ class MainActivity : AppCompatActivity() {
             tag = "welcome"
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(20), dp(10), dp(12))
+            setPadding(dp(12), dp(12), dp(12), dp(14))
+        }
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(18), dp(14), dp(18))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(47, 20, 53), Color.rgb(20, 17, 34), Color.rgb(12, 21, 37))
+            ).apply { cornerRadius = dp(28).toFloat(); setStroke(dp(1), Color.rgb(112, 72, 130)) }
         }
         val logo = ImageView(this).apply {
             setImageResource(com.prav.ai.offline.R.drawable.prav_launcher)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "شعار PRAV AI"
+            contentDescription = "شعار دميمو ثلاثي الأبعاد"
+            elevation = dp(12).toFloat()
         }
-        welcome.addView(logo, LinearLayout.LayoutParams(dp(94), dp(94)))
-        welcome.addView(text("أهلاً $displayName 👋", 23f, white, true).apply { gravity = Gravity.CENTER })
-        welcome.addView(text("أنا دميمو، احكيلي عايز تعمل إيه؟", 15f, muted).apply {
+        hero.addView(logo, LinearLayout.LayoutParams(dp(124), dp(124)))
+        hero.addView(text("PRAV AI", 14f, Color.rgb(255, 145, 211), true).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(7), 0, dp(14))
+            letterSpacing = .22f
+            setPadding(0, dp(3), 0, dp(4))
         })
+        hero.addView(text("أهلاً $displayName 👋", 24f, white, true).apply { gravity = Gravity.CENTER })
+        hero.addView(text("أنا دميمو، معلمك الذكي ✨", 17f, Color.rgb(226, 204, 241), true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(3))
+        })
+        hero.addView(text("اسألني أو اختار أداة وهنبدأ فوراً", 12f, muted).apply { gravity = Gravity.CENTER })
+        welcome.addView(hero, LinearLayout.LayoutParams(-1, -2))
         modelStatus = text("جاري فحص النموذج المحلي...", 11f, muted, true).apply {
             gravity = Gravity.CENTER
             background = bg(Color.rgb(23, 28, 25), Color.rgb(56, 91, 69), 14f)
             setPadding(dp(12), dp(9), dp(12), dp(9))
         }
-        welcome.addView(modelStatus, LinearLayout.LayoutParams(-2, dp(38)))
-        val suggestions = listOf(
-            "📚  اشرحلي درس بطريقة سهلة",
-            "🧮  ساعدني أحل مسألة",
-            "🌍  ترجملي نص",
-            "🎨  عايز أعمل صورة"
+        welcome.addView(modelStatus, LinearLayout.LayoutParams(-2, dp(38)).apply { topMargin = dp(12) })
+        val tools = listOf(
+            "📚" to "شرح الدروس",
+            "🧮" to "حل المسائل",
+            "🌍" to "الترجمة",
+            "🎨" to "إنشاء الصور",
+            "📄" to "تحليل الملفات",
+            "💡" to "اسأل دميمو"
         )
-        suggestions.forEach { suggestion ->
-            val chip = TextView(this).apply {
-                text = suggestion
-                textSize = 13f
-                setTextColor(white)
-                gravity = Gravity.CENTER
-                background = bg(Color.rgb(26, 22, 33), Color.rgb(78, 48, 76), 16f)
-                setPadding(dp(12), dp(11), dp(12), dp(11))
-                setOnClickListener { input.setText(suggestion.substringAfter("  ")); input.setSelection(input.text.length); input.requestFocus() }
+        tools.chunked(2).forEach { rowItems ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            rowItems.forEach { (icon, label) ->
+                val chip = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), dp(12), dp(8), dp(12))
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(Color.rgb(37, 25, 48), Color.rgb(20, 22, 38))
+                    ).apply { cornerRadius = dp(19).toFloat(); setStroke(dp(1), Color.rgb(91, 57, 104)) }
+                    isClickable = true
+                    isFocusable = true
+                }
+                chip.addView(text(icon, 25f, Color.rgb(255, 164, 220), true).apply { gravity = Gravity.CENTER })
+                chip.addView(text(label, 12f, white, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(5), 0, 0) })
+                chip.setOnClickListener {
+                    val prompt = when (label) {
+                        "شرح الدروس" -> "اشرحلي درس بطريقة سهلة وبالتفصيل"
+                        "حل المسائل" -> "ساعدني أحل مسألة خطوة بخطوة"
+                        "الترجمة" -> "ترجملي النص التالي"
+                        "إنشاء الصور" -> "عايز أعمل صورة: "
+                        "تحليل الملفات" -> "عايز أحلل ملف: "
+                        else -> ""
+                    }
+                    input.setText(prompt); input.setSelection(input.text.length); input.requestFocus()
+                }
+                val lp = LinearLayout.LayoutParams(0, dp(88), 1f).apply {
+                    if (rowItems.first() != icon to label) marginStart = dp(7)
+                }
+                row.addView(chip, lp)
             }
-            val lp = LinearLayout.LayoutParams(-1, -2)
-            lp.topMargin = dp(7)
-            welcome.addView(chip, lp)
+            val rowLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+            welcome.addView(row, rowLp)
         }
         val download = TextView(this).apply {
             text = "تنزيل نموذج العمل دون إنترنت • نحو 491 MB"
@@ -498,7 +538,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.RIGHT
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = if (user) bg(Color.rgb(62, 25, 51), Color.rgb(151, 48, 111), 17f)
-                else bg(Color.rgb(25, 31, 29), Color.rgb(59, 104, 78), 17f)
+                else bg(Color.rgb(25, 23, 39), Color.rgb(103, 75, 130), 17f)
         }
         val lp = LinearLayout.LayoutParams(if (user) -2 else -1, -2)
         lp.gravity = if (user) Gravity.LEFT else Gravity.RIGHT
