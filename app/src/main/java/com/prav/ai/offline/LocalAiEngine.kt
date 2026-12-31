@@ -31,7 +31,7 @@ class LocalAiEngine {
             val success = try {
                 val file = getModelFile(context)
                 libraryReady && file.isFile && file.length() > 0L &&
-                    nativeLoad(file.absolutePath).also { loaded = it }
+                    synchronized(nativeLock) { nativeLoad(file.absolutePath).also { loaded = it } }
             } catch (_: Throwable) {
                 loaded = false
                 false
@@ -76,7 +76,7 @@ class LocalAiEngine {
     fun close() {
         executor.execute {
             try {
-                if (libraryReady && loaded) nativeUnload()
+                if (libraryReady && loaded) synchronized(nativeLock) { nativeUnload() }
             } catch (_: Throwable) {
             } finally {
                 loaded = false
