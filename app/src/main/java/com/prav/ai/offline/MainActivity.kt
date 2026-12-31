@@ -1,22 +1,28 @@
 package com.prav.ai.offline
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
-    private val bg = Color.rgb(8, 8, 13)
-    private val panel = Color.rgb(22, 21, 31)
+    private val bg = Color.rgb(7, 7, 13)
+    private val panel = Color.rgb(22, 20, 34)
     private val pink = Color.rgb(255, 35, 150)
-    private val purple = Color.rgb(145, 95, 255)
+    private val purple = Color.rgb(145, 85, 255)
+    private val blue = Color.rgb(65, 120, 255)
     private val engine by lazy { LocalAiEngine() }
     private lateinit var messages: LinearLayout
     private lateinit var scroll: ScrollView
@@ -30,8 +36,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        window.decorView.systemUiVisibility = 0
-        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         buildNativeScreen()
         observeDownload()
         if (LocalAiEngine.getModelFile(this).exists()) loadModel()
@@ -41,156 +46,185 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
-            setPadding(dp(16), dp(12), dp(16), dp(10))
+            setPadding(dp(16), dp(10), dp(16), dp(8))
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val logo = TextView(this).apply {
-            text = "P"
-            textSize = 25f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = gradient(GradientDrawable.Orientation.TL_BR, 18)
+            text = "P"; textSize = 26f; typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = gradient(GradientDrawable.Orientation.TL_BR, 17)
         }
         header.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)))
-        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12),0,0,0) }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
         brand.addView(label("PRAV AI", 19f, Color.WHITE, true))
-        brand.addView(label("رفيقك الذكي للتعلّم", 11f, Color.LTGRAY))
+        brand.addView(label("المدرس الذكي • دميمو", 11f, Color.LTGRAY))
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        val badge = TextView(this).apply {
-            text = "● محلي"
-            textSize = 11f
-            setTextColor(Color.rgb(130, 245, 190))
-            setPadding(dp(11), dp(8), dp(11), dp(8))
-            background = rounded(Color.rgb(25, 48, 39), 30)
-        }
-        header.addView(badge)
+        header.addView(glassPill("✦  3D AI"))
         root.addView(header)
 
         val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-            background = rounded(panel, 24, Color.rgb(55, 43, 73))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), dp(15), dp(13), dp(15))
+            background = rounded(Color.rgb(23, 19, 37), 26, Color.rgb(82, 48, 104))
         }
-        val orb = TextView(this).apply {
-            text = "✦"
-            textSize = 38f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pink, purple)).apply { shape = GradientDrawable.OVAL }
+        val mascot = TextView(this).apply {
+            text = "🤖"; textSize = 48f; gravity = Gravity.CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(92, 42, 132), pink, blue)).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(2), Color.rgb(185, 125, 255))
+            }
+            elevation = dp(12).toFloat()
         }
-        hero.addView(orb, LinearLayout.LayoutParams(dp(76), dp(76)))
-        hero.addView(label("أهلاً! أنا دميمو 👋", 21f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4)) })
-        hero.addView(label("اسألني في دراستك أو اطلب شرح أي موضوع", 12f, Color.LTGRAY).apply { gravity = Gravity.CENTER })
-        root.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+        hero.addView(mascot, LinearLayout.LayoutParams(dp(92), dp(92)))
+        val welcome = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), 0, 0, 0) }
+        welcome.addView(label("أهلاً بك 👋", 13f, Color.rgb(205, 180, 255)))
+        welcome.addView(label("أنا دميمو", 23f, Color.WHITE, true))
+        welcome.addView(label("جاهز أساعدك تتعلم بذكاء", 11f, Color.LTGRAY).apply { setPadding(0, dp(5), 0, 0) })
+        hero.addView(welcome, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+
+        val toolsTitle = label("مساحتك الذكية", 14f, Color.WHITE, true)
+        toolsTitle.setPadding(dp(3), dp(15), 0, dp(8))
+        root.addView(toolsTitle)
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        listOf("📚\nالمدرس الذكي", "🌐\nترجمة", "📄\nملفات PDF", "✨\nشرح مرئي").forEachIndexed { index, item ->
+            val tile = TextView(this).apply {
+                text = item; gravity = Gravity.CENTER; textSize = 11f
+                setTextColor(Color.WHITE); setPadding(dp(3), dp(12), dp(3), dp(12))
+                background = rounded(if (index == 0) Color.rgb(48, 28, 62) else Color.rgb(25, 23, 37), 17,
+                    if (index == 0) Color.rgb(145, 65, 170) else Color.rgb(57, 49, 76))
+                elevation = dp(4).toFloat()
+            }
+            tools.addView(tile, LinearLayout.LayoutParams(0, dp(72), 1f).apply {
+                marginStart = dp(3); marginEnd = dp(3)
+            })
+        }
+        root.addView(tools)
 
         val modelCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = rounded(Color.rgb(25, 23, 34), 18)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(11), dp(13), dp(11))
+            background = rounded(Color.rgb(20, 22, 35), 19, Color.rgb(53, 65, 102))
         }
-        status = label("النموذج المحلي غير محمّل", 12f, Color.LTGRAY)
+        val modelHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        modelHead.addView(label("⚡ وضع الذكاء دون إنترنت", 12f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+        modelHead.addView(glassPill("OFFLINE"))
+        modelCard.addView(modelHead)
+        status = label("النموذج المحلي غير محمّل", 11f, Color.LTGRAY).apply { setPadding(0, dp(7), 0, 0) }
+        modelCard.addView(status)
         download = TextView(this).apply {
-            text = "⬇ تنزيل نموذج دميمو"
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            text = "⬇  تنزيل نموذج دميمو"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(12), dp(10), dp(12), dp(10))
             background = gradient(GradientDrawable.Orientation.LEFT_RIGHT, 14)
             setOnClickListener {
-                isEnabled = false
-                text = "جاري بدء التنزيل..."
+                isEnabled = false; text = "جاري بدء التنزيل..."
                 ModelDownloadWorker.enqueue(this@MainActivity, BuildConfig.MODEL_URL, BuildConfig.MODEL_SHA256)
             }
         }
-        modelCard.addView(status)
-        modelCard.addView(download, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
-        root.addView(modelCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        modelCard.addView(download, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        root.addView(modelCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(11) })
 
-        val chatTitle = label("محادثة دميمو", 15f, Color.WHITE, true)
-        chatTitle.setPadding(dp(3), dp(15), 0, dp(7))
-        root.addView(chatTitle)
+        val chatHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        chatHead.addView(label("محادثة دميمو", 15f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+        chatHead.addView(label("● متاح", 10f, Color.rgb(112, 235, 180)))
+        chatHead.setPadding(dp(3), dp(14), dp(3), dp(7))
+        root.addView(chatHead)
         scroll = ScrollView(this).apply { isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER }
-        messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(8)) }
+        messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(3), 0, dp(7)) }
         scroll.addView(messages)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        addMessage("دميمو", "اكتب سؤالك هنا، وسأساعدك خطوة بخطوة. بعد تنزيل النموذج أقدر أجاوبك دون إنترنت.", false)
+        addMessage("دميمو", "أهلاً! اسألني في أي مادة، أو اضغط على الميكروفون وتكلم معي. 💜", false)
 
         val composer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(5), dp(5), dp(5))
-            background = rounded(Color.rgb(30, 28, 40), 25, Color.rgb(75, 64, 91))
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(5), dp(5), dp(5))
+            background = rounded(Color.rgb(27, 24, 39), 27, Color.rgb(103, 72, 130))
+            elevation = dp(7).toFloat()
         }
         input = EditText(this).apply {
             hint = "اكتب سؤالك لدميمو..."
-            setHintTextColor(Color.rgb(160, 155, 170))
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            maxLines = 4
-            minLines = 1
-            background = null
+            setHintTextColor(Color.rgb(160, 155, 175)); setTextColor(Color.WHITE)
+            textSize = 14f; maxLines = 4; minLines = 1; background = null
             imeOptions = EditorInfo.IME_ACTION_SEND
-            setPadding(dp(10), dp(8), dp(8), dp(8))
+            setPadding(dp(10), dp(8), dp(7), dp(8))
             setOnEditorActionListener { _, action, _ ->
                 if (action == EditorInfo.IME_ACTION_SEND) { sendQuestion(); true } else false
             }
         }
+        val mic = TextView(this).apply {
+            text = "🎙"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(purple, pink)).apply {
+                shape = GradientDrawable.OVAL; setStroke(dp(1), Color.rgb(210, 145, 255))
+            }
+            contentDescription = "إدخال صوتي"
+            setOnClickListener { startVoiceInput() }
+        }
         send = TextView(this).apply {
-            text = "➤"
-            textSize = 21f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            text = "➤"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             background = gradient(GradientDrawable.Orientation.TL_BR, 22)
             setOnClickListener { sendQuestion() }
         }
         composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-        composer.addView(send, LinearLayout.LayoutParams(dp(48), dp(48)))
-        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        root.addView(label("by adam daher  ·  PRAV AI", 10f, Color.rgb(105, 101, 118)).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(9), 0, 0)
+        composer.addView(mic, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(5) })
+        composer.addView(send, LinearLayout.LayoutParams(dp(46), dp(46)))
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        root.addView(label("by adam daher  ·  PRAV AI", 10f, Color.rgb(112, 105, 128)).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
         })
         setContentView(root)
+    }
+
+    private fun startVoiceInput() {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "اتكلم مع دميمو")
+            }
+            startActivityForResult(intent, 71)
+        } catch (_: Exception) {
+            Toast.makeText(this, "خدمة الإدخال الصوتي غير متاحة على الجهاز", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated by Android, retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 71 && resultCode == Activity.RESULT_OK) {
+            val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) { input.setText(spoken); input.setSelection(spoken.length) }
+        }
     }
 
     private fun sendQuestion() {
         val question = input.text.toString().trim()
         if (question.isEmpty() || loading) return
-        input.setText("")
-        addMessage("أنت", question, true)
+        input.setText(""); addMessage("أنت", question, true)
         if (!engine.isReady()) {
-            addMessage("دميمو", "حمّل النموذج المحلي أولاً وانتظر حتى يصبح جاهزاً.", false)
-            return
+            addMessage("دميمو", "حمّل النموذج المحلي أولاً وانتظر حتى يصبح جاهزاً.", false); return
         }
-        loading = true
-        send.isEnabled = false
+        loading = true; send.isEnabled = false
         val waiting = addMessage("دميمو", "بفكر في سؤالك…", false)
         engine.askAsync(question) { answer ->
-            waiting.text = answer
-            loading = false
-            send.isEnabled = true
+            waiting.text = answer; loading = false; send.isEnabled = true
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
     }
 
     private fun addMessage(who: String, body: String, mine: Boolean): TextView {
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), dp(10), dp(13), dp(10))
-            background = rounded(if (mine) Color.rgb(55, 34, 68) else panel, 17)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(10), dp(13), dp(10))
+            background = rounded(if (mine) Color.rgb(54, 31, 69) else panel, 18,
+                if (mine) Color.rgb(116, 58, 135) else Color.rgb(58, 49, 80))
+            elevation = dp(3).toFloat()
         }
-        box.addView(label(who, 10f, if (mine) Color.rgb(255, 130, 195) else Color.rgb(180, 150, 255), true))
-        val text = label(body, 14f, Color.WHITE)
-        text.setPadding(0, dp(5), 0, 0)
+        box.addView(label(who, 10f, if (mine) Color.rgb(255, 130, 195) else Color.rgb(190, 155, 255), true))
+        val text = label(body, 14f, Color.WHITE).apply { setPadding(0, dp(5), 0, 0) }
         box.addView(text)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = if (mine) Gravity.END else Gravity.START }
-        row.addView(box, LinearLayout.LayoutParams(-2, -2).apply { width = (resources.displayMetrics.widthPixels * .78f).toInt(); bottomMargin = dp(9) })
+        row.addView(box, LinearLayout.LayoutParams(-2, -2).apply {
+            width = (resources.displayMetrics.widthPixels * .78f).toInt(); bottomMargin = dp(9)
+        })
         messages.addView(row)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         return text
@@ -202,32 +236,25 @@ class MainActivity : AppCompatActivity() {
             val info = infos?.firstOrNull()
             if (model.isFile && model.length() > 0) {
                 status.text = "النموذج محفوظ — جاري تشغيل دميمو"
-                download.text = "✓ تم تنزيل النموذج"
-                download.isEnabled = false
-                loadModel()
-                return@observe
+                download.text = "✓ تم تنزيل النموذج"; download.isEnabled = false
+                loadModel(); return@observe
             }
             when (info?.state) {
                 WorkInfo.State.RUNNING -> {
                     val p = info.progress.getInt("progress", 0)
                     status.text = if (p > 0) "جاري تنزيل النموذج: $p%" else "جاري الاتصال بمصدر النموذج..."
-                    download.text = "جاري التنزيل $p%"
-                    download.isEnabled = false
+                    download.text = "جاري التنزيل $p%"; download.isEnabled = false
                 }
                 WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
-                    status.text = "التنزيل في الانتظار"
-                    download.text = "التنزيل في الانتظار"
-                    download.isEnabled = false
+                    status.text = "التنزيل في الانتظار"; download.text = "التنزيل في الانتظار"; download.isEnabled = false
                 }
                 WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> {
                     status.text = "تعذر التنزيل — حاول مرة أخرى"
-                    download.text = "إعادة تنزيل النموذج"
-                    download.isEnabled = true
+                    download.text = "إعادة تنزيل النموذج"; download.isEnabled = true
                 }
                 else -> {
                     status.text = "النموذج المحلي غير محمّل"
-                    download.text = "⬇ تنزيل نموذج دميمو"
-                    download.isEnabled = true
+                    download.text = "⬇  تنزيل نموذج دميمو"; download.isEnabled = true
                 }
             }
         }
@@ -243,21 +270,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun glassPill(value: String) = TextView(this).apply {
+        text = value; textSize = 10f; gravity = Gravity.CENTER; setTextColor(Color.rgb(220, 190, 255))
+        setPadding(dp(10), dp(7), dp(10), dp(7)); background = rounded(Color.rgb(39, 30, 55), 30, Color.rgb(92, 65, 120))
+    }
+
     private fun label(value: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
-        text = value
-        textSize = size
-        setTextColor(color)
+        text = value; textSize = size; setTextColor(color)
         if (bold) typeface = Typeface.DEFAULT_BOLD
     }
 
     private fun rounded(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radius).toFloat()
+        setColor(color); cornerRadius = dp(radius).toFloat()
         stroke?.let { setStroke(dp(1), it) }
     }
 
     private fun gradient(orientation: GradientDrawable.Orientation, radius: Int) =
-        GradientDrawable(orientation, intArrayOf(pink, purple)).apply { cornerRadius = dp(radius).toFloat() }
+        GradientDrawable(orientation, intArrayOf(pink, purple, blue)).apply { cornerRadius = dp(radius).toFloat() }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
