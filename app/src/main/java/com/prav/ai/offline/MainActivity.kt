@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.View
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -28,6 +29,8 @@ class MainActivity : AppCompatActivity() {
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var modelButton: TextView
     private lateinit var modelStatus: TextView
+    private val aiEngine by lazy { LocalAiEngine() }
+    private var localModelLoadStarted = false
     private val siteUrl = "https://domadaher-hue.github.io/prav-ai/"
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -43,6 +46,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(android.graphics.Color.rgb(5, 4, 7))
             overScrollMode = View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
+            addJavascriptInterface(PravBridge(), "PravNative")
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
             settings.allowFileAccess = true
@@ -67,10 +71,33 @@ class MainActivity : AppCompatActivity() {
                     view?.evaluateJavascript("""
                         (function(){
                           var id='prav-android-screen-fix';
-                          if(document.getElementById(id)) return;
-                          var s=document.createElement('style'); s.id=id;
-                          s.textContent='html,body{width:100%;max-width:100%;overflow-x:hidden!important;margin:0!important;}body{min-height:100vh;min-height:100dvh;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom);}#prav-layout{width:100%!important;max-width:1720px!important;min-width:0!important;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box!important;}#prav-main,#prav-app-content{min-width:0!important;max-width:100%!important;}img,video,canvas,iframe{max-width:100%;}';
-                          document.head.appendChild(s);
+                          if(!document.getElementById(id)){
+                            var s=document.createElement('style'); s.id=id;
+                            s.textContent='html,body{width:100%;max-width:100%;overflow-x:hidden!important;margin:0!important;}body{min-height:100vh;min-height:100dvh;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom);}#prav-layout{width:100%!important;max-width:1720px!important;min-width:0!important;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box!important;}#prav-main,#prav-app-content{min-width:0!important;max-width:100%!important;}img,video,canvas,iframe{max-width:100%;}';
+                            document.head.appendChild(s);
+                          }
+                          if(!window.__pravOfflineBridgeInstalled){
+                            window.__pravOfflineBridgeInstalled=true;
+                            var originalFetch=window.fetch.bind(window);
+                            window.fetch=function(input,init){
+                              var method=((init&&init.method)||'GET').toUpperCase();
+                              if(!navigator.onLine && method==='POST' && init && typeof init.body==='string'){
+                                try{
+                                  var payload=JSON.parse(init.body);
+                                  if(payload && typeof payload.question==='string'){
+                                    if(payload.attachments && payload.attachments.length){
+                                      return Promise.resolve(new Response(JSON.stringify({reply:'تحليل الصور والملفات يحتاج اتصالاً بالإنترنت حالياً. الأسئلة النصية تعمل محلياً.'}),{status:200,headers:{'Content-Type':'application/json'}}));
+                                    }
+                                    var reply=window.PravNative.askLocal(payload.question);
+                                    return Promise.resolve(new Response(JSON.stringify({reply:reply}),{status:200,headers:{'Content-Type':'application/json'}}));
+                                  }
+                                }catch(e){
+                                  return Promise.resolve(new Response(JSON.stringify({error:'تعذر تشغيل دميمو دون إنترنت: '+(e.message||'خطأ')}),{status:503,headers:{'Content-Type':'application/json'}}));
+                                }
+                              }
+                              return originalFetch(input,init);
+                            };
+                          }
                         })();
                     """.trimIndent(), null)
                 }
@@ -162,6 +189,31 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun loadLocalModel() {
+        if (localModelLoadStarted || aiEngine.isReady()) return
+        localModelLoadStarted = true
+        aiEngine.loadAsync(this) { ready ->
+            if (ready) modelStatus.text = "دميمو جاهز — الأسئلة النصية تعمل دون إنترنت"
+            else {
+                localModelLoadStarted = false
+                modelStatus.text = "النموذج موجود لكن تعذر تشغيل المحرك المحلي"
+            }
+        }
+    }
+
+    private inner class PravBridge {
+        @JavascriptInterface
+        fun askLocal(question: String): String = try {
+            if (!aiEngine.isReady()) "النموذج المحلي لم يجهز بعد. افتح التطبيق وانتظر لحظات ثم أعد المحاولة."
+            else aiEngine.askBlocking(question)
+        } catch (error: Throwable) {
+            "حدث خطأ في دميمو المحلي: ${error.localizedMessage ?: "خطأ غير معروف"}"
+        }
+
+        @JavascriptInterface
+        fun isModelReady(): Boolean = aiEngine.isReady()
+    }
+
     private fun observeModelDownload() {
         WorkManager.getInstance(this)
             .getWorkInfosForUniqueWorkLiveData("prav_model_download")
@@ -169,7 +221,8 @@ class MainActivity : AppCompatActivity() {
                 val info = infos?.firstOrNull()
                 val model = LocalAiEngine.getModelFile(this)
                 if (model.isFile && model.length() > 0L) {
-                    modelStatus.text = "النموذج محفوظ على الجهاز"
+                    modelStatus.text = "النموذج محفوظ على الجهاز — جاري تجهيز دميمو"
+                    loadLocalModel()
                     modelButton.text = "✓ النموذج تم تنزيله"
                     modelButton.isEnabled = false
                     return@observe
@@ -232,6 +285,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         fileChooserCallback?.onReceiveValue(null)
         webView.destroy()
+        aiEngine.close()
         super.onDestroy()
     }
 
