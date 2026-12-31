@@ -123,7 +123,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(white)
             textSize = 14f
             background = null
-            singleLine = false
+            setSingleLine(false)
             maxLines = 3
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
