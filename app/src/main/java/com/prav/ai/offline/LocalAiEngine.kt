@@ -1,61 +1,71 @@
 package com.prav.ai.offline
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import java.io.File
 import java.util.concurrent.Executors
 
 class LocalAiEngine {
-
     companion object {
-        init {
+        private val libraryReady: Boolean = runCatching {
             System.loadLibrary("pravllama")
-        }
+            true
+        }.getOrDefault(false)
 
-        fun getModelFile(context: Context): File {
-            return File(
-                context.filesDir,
-                "models/model.gguf"
-            )
-        }
+        fun getModelFile(context: Context): File =
+            File(context.filesDir, "models/model.gguf")
     }
-
-    external fun nativeLoad(path: String): Boolean
-
-    external fun nativeGenerate(
-        prompt: String,
-        maxTokens: Int
-    ): String
-
-    external fun nativeUnload()
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var loaded = false
 
-    fun loadAsync(
-        context: Context,
-        callback: (Boolean) -> Unit
-    ) {
+    external fun nativeLoad(path: String): Boolean
+    external fun nativeGenerate(prompt: String, maxTokens: Int): String
+    external fun nativeUnload()
+
+    fun loadAsync(context: Context, callback: (Boolean) -> Unit) {
         executor.execute {
-            val file = getModelFile(context)
-
-            val success = file.exists() &&
-                    nativeLoad(file.absolutePath)
-
-            callback(success)
+            val success = try {
+                val file = getModelFile(context)
+                libraryReady && file.isFile && file.length() > 0L &&
+                    nativeLoad(file.absolutePath).also { loaded = it }
+            } catch (_: Throwable) {
+                loaded = false
+                false
+            }
+            mainHandler.post { callback(success) }
         }
     }
 
-    fun askAsync(
-        question: String,
-        callback: (String) -> Unit
-    ) {
+    fun askAsync(question: String, callback: (String) -> Unit) {
         executor.execute {
-            callback(nativeGenerate(question, 384))
+            val answer = try {
+                if (!libraryReady) {
+                    "محرك الذكاء الاصطناعي المحلي غير متاح في هذه النسخة."
+                } else if (!loaded) {
+                    "النموذج المحلي غير محمّل بعد. نزّل ملف النموذج أولاً ثم أعد المحاولة."
+                } else {
+                    nativeGenerate(question, 384).ifBlank {
+                        "لم أتمكن من إنشاء إجابة. جرّب صياغة السؤال بطريقة أخرى."
+                    }
+                }
+            } catch (error: Throwable) {
+                "حدث خطأ أثناء تشغيل النموذج المحلي: ${error.localizedMessage ?: "خطأ غير معروف"}"
+            }
+            mainHandler.post { callback(answer) }
         }
     }
 
     fun close() {
         executor.execute {
-            nativeUnload()
+            try {
+                if (libraryReady && loaded) nativeUnload()
+            } catch (_: Throwable) {
+            } finally {
+                loaded = false
+            }
         }
     }
 }
