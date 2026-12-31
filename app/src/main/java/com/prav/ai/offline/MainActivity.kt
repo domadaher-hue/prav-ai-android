@@ -6,12 +6,19 @@ import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.work.WorkManager
 import androidx.work.WorkInfo
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.io.OutputStreamWriter
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
     private val pink = Color.rgb(255, 20, 147)
@@ -26,16 +33,62 @@ class MainActivity : AppCompatActivity() {
     private lateinit var aiEngine: LocalAiEngine
     private lateinit var displayName: String
     private val prefs by lazy { getSharedPreferences("prav_chat", MODE_PRIVATE) }
+    private val authPrefs by lazy { getSharedPreferences("prav_auth", MODE_PRIVATE) }
+    private val apiExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val apiBase = "https://prav-ai-api-new.domadaher.workers.dev"
+    private var registerMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(8, 7, 13)
         window.navigationBarColor = Color.rgb(8, 7, 13)
         window.decorView.layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
-        displayName = intent.getStringExtra("user_name")
-            ?: getSharedPreferences("prav_auth", MODE_PRIVATE).getString("user_name", null)
-            ?: "ضيف"
+        displayName = intent.getStringExtra("user_name") ?: authPrefs.getString("user_name", null) ?: "ضيف"
         aiEngine = LocalAiEngine()
+        val token = authPrefs.getString("token", null)
+        if (!token.isNullOrBlank()) verifySession(token) else showAuthScreen()
+    }
+
+
+    private fun apiRequest(path: String, body: JSONObject?, token: String? = null): JSONObject {
+        val connection = (URL(apiBase + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = if (body == null) "GET" else "POST"
+            connectTimeout = 15000
+            readTimeout = 45000
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) doOutput = true
+        }
+        try {
+            if (body != null) OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("message", raw) }
+            if (connection.responseCode !in 200..299) throw IllegalStateException(json.optString("error", json.optString("message", "تعذر إتمام الطلب")))
+            return json
+        } finally { connection.disconnect() }
+    }
+
+    private fun verifySession(token: String) {
+        apiExecutor.execute {
+            val result = runCatching { apiRequest("/auth/me", null, token) }
+            mainHandler.post {
+                val data = result.getOrNull()
+                if (data == null) {
+                    authPrefs.edit().remove("token").apply()
+                    showAuthScreen()
+                } else {
+                    val user = data.optJSONObject("user") ?: data
+                    displayName = user.optString("name", "ضيف")
+                    authPrefs.edit().putString("user_name", displayName).apply()
+                    enterApp()
+                }
+            }
+        }
+    }
+
+    private fun enterApp() {
         buildApp()
         restoreConversation()
         observeModelDownload()
@@ -43,6 +96,79 @@ class MainActivity : AppCompatActivity() {
             if (::modelStatus.isInitialized) modelStatus.text =
                 if (ready) "● دميمو جاهز — يعمل دون إنترنت" else "النموذج المحلي غير محمّل"
         }
+    }
+
+    private fun showAuthScreen() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setBackgroundColor(Color.rgb(8, 7, 13))
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(22), dp(20), dp(22))
+            background = bg(Color.rgb(24, 18, 31), Color.rgb(139, 57, 111), 25f)
+        }
+        card.addView(text("PRAV AI", 27f, pink, true).apply { gravity = Gravity.CENTER })
+        card.addView(text("سجّل دخولك عشان تبدأ مع دميمو", 14f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(18)) })
+        val name = EditText(this).apply { hint = "الاسم بالكامل"; setTextColor(white); setHintTextColor(muted); background = bg(Color.rgb(12,10,17), Color.rgb(75,55,78)); setPadding(dp(12), dp(12), dp(12), dp(12)) }
+        val phone = EditText(this).apply { hint = "رقم الهاتف"; inputType = android.text.InputType.TYPE_CLASS_PHONE; setTextColor(white); setHintTextColor(muted); background = bg(Color.rgb(12,10,17), Color.rgb(75,55,78)); setPadding(dp(12), dp(12), dp(12), dp(12)) }
+        val password = EditText(this).apply { hint = "كلمة المرور"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; setTextColor(white); setHintTextColor(muted); background = bg(Color.rgb(12,10,17), Color.rgb(75,55,78)); setPadding(dp(12), dp(12), dp(12), dp(12)) }
+        val message = text("", 12f, Color.rgb(255,150,190)).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
+        val submit = TextView(this).apply { text = "تسجيل الدخول"; gravity = Gravity.CENTER; setTextColor(white); textSize = 16f; background = bg(pink, Color.rgb(255,140,200), 15f); setPadding(dp(12), dp(14), dp(12), dp(14)) }
+        val switch = TextView(this).apply { text = "ليس لديك حساب؟ إنشاء حساب"; gravity = Gravity.CENTER; setTextColor(Color.rgb(255,160,210)); setPadding(0, dp(15), 0, dp(5)) }
+        fun refreshMode() {
+            name.visibility = if (registerMode) android.view.View.VISIBLE else android.view.View.GONE
+            submit.text = if (registerMode) "إنشاء الحساب" else "تسجيل الدخول"
+            switch.text = if (registerMode) "لديك حساب بالفعل؟ تسجيل الدخول" else "ليس لديك حساب؟ إنشاء حساب"
+        }
+        card.addView(name, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(10) })
+        card.addView(phone, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(10) })
+        card.addView(password, LinearLayout.LayoutParams(-1, dp(50)))
+        card.addView(message)
+        card.addView(submit, LinearLayout.LayoutParams(-1, dp(50)))
+        card.addView(switch)
+        switch.setOnClickListener { registerMode = !registerMode; refreshMode(); message.text = "" }
+        submit.setOnClickListener {
+            val p = phone.text.toString().trim()
+            val pass = password.text.toString()
+            val n = name.text.toString().trim()
+            if (p.isBlank() || pass.isBlank() || (registerMode && n.isBlank())) { message.text = "اكتب البيانات المطلوبة أولاً."; return@setOnClickListener }
+            submit.isEnabled = false
+            message.text = "جارٍ الاتصال بالخادم..."
+            apiExecutor.execute {
+                val result = runCatching {
+                    val body = JSONObject().put("phone", p).put("password", pass)
+                    if (registerMode) body.put("name", n)
+                    apiRequest(if (registerMode) "/auth/register" else "/auth/login", body)
+                }
+                mainHandler.post {
+                    submit.isEnabled = true
+                    val data = result.getOrNull()
+                    val token = data?.optString("token").orEmpty()
+                    if (data == null || token.isBlank()) {
+                        message.text = result.exceptionOrNull()?.message ?: "لم يصل رمز الدخول من الخادم."
+                    } else {
+                        val user = data.optJSONObject("user") ?: JSONObject()
+                        displayName = user.optString("name", n.ifBlank { p })
+                        authPrefs.edit().putString("token", token).putString("user_name", displayName).apply()
+                        enterApp()
+                    }
+                }
+            }
+        }
+        refreshMode()
+        root.addView(card, LinearLayout.LayoutParams(-1, -2))
+        setContentView(root)
+    }
+
+    private fun logout() {
+        val token = authPrefs.getString("token", null)
+        apiExecutor.execute { runCatching { apiRequest("/auth/logout", JSONObject(), token) } }
+        authPrefs.edit().clear().apply()
+        showAuthScreen()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -119,6 +245,10 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             background = bg(Color.rgb(73, 40, 76), pink, 50f)
             contentDescription = "حساب $displayName"
+        }
+        avatar.setOnClickListener {
+            android.app.AlertDialog.Builder(this).setTitle(displayName)
+                .setItems(arrayOf("تسجيل الخروج", "إلغاء")) { _, which -> if (which == 0) logout() }.show()
         }
         rail.addView(avatar, LinearLayout.LayoutParams(dp(44), dp(44)))
 
@@ -301,10 +431,28 @@ class MainActivity : AppCompatActivity() {
         addBubble(question, true)
         input.text.clear()
         val waiting = addBubble("دميمو بيفكر...", false, false)
-        aiEngine.askAsync(question) { answer ->
-            waiting.text = answer
-            saveConversation()
-            chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+        val token = authPrefs.getString("token", null)
+        apiExecutor.execute {
+            val answer = runCatching {
+                val body = JSONObject().put("stage", "التعليم المصري")
+                    .put("grade", "حسب سؤال الطالب").put("subject", "مساعد عام")
+                    .put("question", question)
+                val response = apiRequest("/api/ai/chat", body, token)
+                response.optString("answer").ifBlank { response.optString("reply") }
+            }.getOrNull()
+            if (!answer.isNullOrBlank()) {
+                mainHandler.post {
+                    waiting.text = answer
+                    saveConversation()
+                    chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+                }
+            } else {
+                aiEngine.askAsync(question) { localAnswer ->
+                    waiting.text = localAnswer
+                    saveConversation()
+                    chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+                }
+            }
         }
     }
 
