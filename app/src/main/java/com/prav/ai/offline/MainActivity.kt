@@ -482,7 +482,8 @@ class MainActivity : AppCompatActivity() {
         )
         tools.chunked(2).forEach { rowItems ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            rowItems.forEach { (icon, label) ->
+            rowItems.forEachIndexed { itemIndex, pair ->
+                val (icon, label) = pair
                 val chip = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
@@ -508,7 +509,7 @@ class MainActivity : AppCompatActivity() {
                     input.setText(prompt); input.setSelection(input.text.length); input.requestFocus()
                 }
                 val lp = LinearLayout.LayoutParams(0, dp(88), 1f).apply {
-                    if (rowItems.first() != icon to label) marginStart = dp(7)
+                    if (itemIndex > 0) marginStart = dp(7)
                 }
                 row.addView(chip, lp)
             }
