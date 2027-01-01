@@ -17,6 +17,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.io.OutputStreamWriter
+import android.graphics.BitmapFactory
+import android.util.Base64
 import kotlin.concurrent.thread
 import androidx.appcompat.app.AppCompatActivity
 import androidx.work.WorkInfo
@@ -40,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private val apiBase = "https://prav-ai-api-new.domadaher.workers.dev"
     private val prefs by lazy { getSharedPreferences("prav_account", MODE_PRIVATE) }
     private fun token() = prefs.getString("token", "") ?: ""
+    private var isOwner = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,7 +101,7 @@ class MainActivity : AppCompatActivity() {
         toolsTitle.setPadding(dp(3), dp(15), 0, dp(8))
         root.addView(toolsTitle)
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        listOf("📚\nالمدرس الذكي", "🌐\nترجمة", "📄\nملفات PDF", "✨\nشرح مرئي").forEachIndexed { index, item ->
+        listOf("📚\nالمدرس الذكي", "🌐\nترجمة", "📄\nملفات PDF", "✨\nدميمو").forEachIndexed { index, item ->
             val tile = TextView(this).apply {
                 text = item; gravity = Gravity.CENTER; textSize = 11f
                 setTextColor(Color.WHITE); setPadding(dp(3), dp(12), dp(3), dp(12))
@@ -106,6 +109,7 @@ class MainActivity : AppCompatActivity() {
                     if (index == 0) Color.rgb(145, 65, 170) else Color.rgb(57, 49, 76))
                 elevation = dp(4).toFloat()
             }
+            tile.setOnClickListener { if (index == 3) openDamimo() }
             tools.addView(tile, LinearLayout.LayoutParams(0, dp(72), 1f).apply {
                 marginStart = dp(3); marginEnd = dp(3)
             })
@@ -219,13 +223,111 @@ class MainActivity : AppCompatActivity() {
                         if (name.text.toString().isNotBlank()) data.put("name", name.text.toString())
                         val result = apiRequest("POST", if (name.text.toString().isBlank()) "/auth/login" else "/auth/register", data)
                         prefs.edit().putString("token", result.optString("token")).putString("name", result.optJSONObject("user")?.optString("name") ?: "").apply()
-                        runOnUiThread { Toast.makeText(this, "تم تسجيل الدخول", Toast.LENGTH_LONG).show(); refreshSubscription() }
+                        runOnUiThread { Toast.makeText(this, "تم تسجيل الدخول", Toast.LENGTH_LONG).show(); refreshSubscription(); checkOwner() }
                     } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "تعذر تسجيل الدخول", Toast.LENGTH_LONG).show() } }
                 } else refreshSubscription()
             }
             .setNegativeButton(if (token().isBlank()) "إلغاء" else "تسجيل خروج") { _, _ ->
                 if (token().isNotBlank()) { prefs.edit().clear().apply(); Toast.makeText(this, "تم تسجيل الخروج", Toast.LENGTH_SHORT).show() }
             }.show()
+    }
+
+
+    private fun checkOwner() {
+        if (token().isBlank()) return
+        thread {
+            val owner = runCatching { apiRequest("GET", "/owner/me").optBoolean("owner") }.getOrDefault(false)
+            isOwner = owner
+            if (owner) runOnUiThread { showOwnerEntry() }
+        }
+    }
+
+    private fun showOwnerEntry() {
+        val root = (findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as? LinearLayout) ?: return
+        if ((0 until root.childCount).any { (root.getChildAt(it) as? TextView)?.text == "لوحة المالك" }) return
+        root.addView(glassPill("لوحة المالك").apply { setOnClickListener { openOwnerPanel() } }, 1,
+            LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
+    }
+
+    private fun openOwnerPanel() {
+        if (!isOwner) return
+        thread {
+            try {
+                val users = apiRequest("GET", "/owner/subscriptions").optJSONArray("users")
+                val proofs = apiRequest("GET", "/owner/payment-proofs").optJSONArray("proofs")
+                val lines = mutableListOf("الاشتراكات: ${users?.length() ?: 0}", "إثباتات معلقة: ${proofs?.length() ?: 0}", "")
+                for (i in 0 until minOf(users?.length() ?: 0, 15)) {
+                    val u = users!!.getJSONObject(i)
+                    lines.add("#${u.optInt("user_id")} • ${u.optString("name")} • ${u.optString("status")} • ${u.optString("expires_at")}")
+                }
+                runOnUiThread {
+                    val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(15), dp(8), dp(15), 0) }
+                    box.addView(TextView(this).apply { text = lines.joinToString("\n"); setTextColor(Color.WHITE); textSize = 13f })
+                    val id = EditText(this).apply { hint = "رقم المستخدم"; inputType = 2; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY) }
+                    box.addView(id)
+                    AlertDialog.Builder(this).setTitle("لوحة مالك PRAV AI").setView(box)
+                        .setPositiveButton("اشتراك شهر") { _, _ -> updateSubscription(id.text.toString(), "active") }
+                        .setNeutralButton("إلغاء الاشتراك") { _, _ -> updateSubscription(id.text.toString(), "cancelled") }
+                        .setNegativeButton("مراجعة إثبات الدفع") { _, _ -> reviewPaymentProofs() }.show()
+                }
+            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "تعذر فتح لوحة المالك", Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun updateSubscription(raw: String, state: String) {
+        val id = raw.toIntOrNull() ?: return
+        thread {
+            try {
+                apiRequest("POST", "/owner/subscription", JSONObject().put("userId", id).put("status", state).put("plan", "damimo"))
+                runOnUiThread { Toast.makeText(this, if (state == "active") "تم تفعيل الاشتراك لشهر" else "تم إلغاء الاشتراك", Toast.LENGTH_LONG).show() }
+            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "فشل تحديث الاشتراك", Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun reviewPaymentProofs() {
+        thread {
+            try {
+                val proof = apiRequest("GET", "/owner/payment-proofs").optJSONArray("proofs")?.optJSONObject(0)
+                if (proof == null) { runOnUiThread { Toast.makeText(this, "لا توجد إثباتات معلقة", Toast.LENGTH_SHORT).show() }; return@thread }
+                val id = proof.optInt("id")
+                val raw = proof.optString("image_data")
+                val bytes = Base64.decode(raw.substringAfter("base64,"), Base64.DEFAULT)
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                runOnUiThread {
+                    AlertDialog.Builder(this).setTitle("إثبات دفع • ${proof.optString("name")}")
+                        .setView(ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds = true; maxHeight = dp(420) })
+                        .setPositiveButton("موافقة وتفعيل شهر") { _, _ ->
+                            thread {
+                                try { apiRequest("POST", "/owner/payment-proof/approve", JSONObject().put("proofId", id))
+                                    runOnUiThread { Toast.makeText(this, "تم تفعيل الاشتراك", Toast.LENGTH_LONG).show() }
+                                } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "تعذر التفعيل", Toast.LENGTH_LONG).show() } }
+                            }
+                        }.setNegativeButton("إغلاق", null).show()
+                }
+            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "تعذر تحميل الإثبات", Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun openDamimo() {
+        if (token().isBlank()) { showAccountDialog(); return }
+        val prompt = EditText(this).apply { hint = "اكتب وصف الصورة التي تريد إنشاءها"; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY); minLines = 3 }
+        AlertDialog.Builder(this).setTitle("دميمو — إنشاء الصور PRO").setView(prompt)
+            .setPositiveButton("إنشاء") { _, _ ->
+                val description = prompt.text.toString().trim()
+                if (description.isNotBlank()) thread {
+                    try {
+                        val result = apiRequest("POST", "/api/ai/image", JSONObject().put("prompt", description))
+                        val raw = result.optString("imageData")
+                        val bytes = Base64.decode(raw.substringAfter("base64,"), Base64.DEFAULT)
+                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        runOnUiThread {
+                            AlertDialog.Builder(this).setTitle("دميمو ✨")
+                                .setView(ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds = true; maxHeight = dp(520) })
+                                .setPositiveButton("حسنًا", null).show()
+                        }
+                    } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "تعذر إنشاء الصورة", Toast.LENGTH_LONG).show() } }
+                }
+            }.setNegativeButton("إغلاق", null).show()
     }
 
     private fun refreshSubscription() {
