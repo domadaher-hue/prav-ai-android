@@ -53,7 +53,7 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = bg
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         buildNativeScreen()
-        if (token().isBlank()) showAccountDialog() else refreshSubscription()
+        if (token().isBlank()) showAccountDialog() else { refreshSubscription(); checkOwner() }
         observeDownload()
         if (LocalAiEngine.getModelFile(this).exists()) loadModel()
     }
