@@ -515,7 +515,6 @@ class MainActivity : AppCompatActivity() {
         engine.close()
         super.onDestroy()
     }
-}
 
     private fun showStartupError(error: Throwable) {
         val details = buildString {
@@ -558,3 +557,4 @@ class MainActivity : AppCompatActivity() {
         })
         setContentView(screen)
     }
+}
