@@ -10,7 +10,6 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,104 +30,136 @@ class ModelDownloadWorker(
         private const val WORK_NAME = "prav_model_download"
 
         fun enqueue(context: Context, modelUrl: String, sha256: String) {
-            val request =
-                androidx.work.OneTimeWorkRequestBuilder<ModelDownloadWorker>()
-                    .setConstraints(
-                        Constraints.Builder()
-                            .setRequiredNetworkType(NetworkType.CONNECTED)
-                            .build()
+            val request = androidx.work.OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build()
+                )
+                .setBackoffCriteria(
+                    androidx.work.BackoffPolicy.EXPONENTIAL,
+                    30,
+                    java.util.concurrent.TimeUnit.SECONDS
+                )
+                .setInputData(
+                    androidx.work.workDataOf(
+                        "model_url" to modelUrl,
+                        "model_sha256" to sha256
                     )
-                    .setInputData(
-                        androidx.work.workDataOf(
-                            "model_url" to modelUrl,
-                            "model_sha256" to sha256
-                        )
-                    )
-                    .build()
+                )
+                .build()
 
-            WorkManager.getInstance(context).enqueueUniqueWork(
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
                 WORK_NAME,
                 androidx.work.ExistingWorkPolicy.KEEP,
                 request
             )
+        }
+
+        fun isModelValid(file: File, expectedHash: String): Boolean {
+            if (!file.isFile || file.length() <= 0L) return false
+            if (expectedHash.isBlank()) return true
+            return runCatching {
+                val digest = MessageDigest.getInstance("SHA-256")
+                file.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                actual.equals(expectedHash, ignoreCase = true)
+            }.getOrDefault(false)
         }
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val modelUrl = inputData.getString("model_url")
             ?: return@withContext Result.failure()
-
         val expectedHash = inputData.getString("model_sha256") ?: ""
-
         if (modelUrl.isBlank()) return@withContext Result.failure()
 
+        val modelDir = File(applicationContext.filesDir, "models")
+        if (!modelDir.exists() && !modelDir.mkdirs()) return@withContext Result.retry()
+
+        val partFile = File(modelDir, "model.gguf.part")
+        val finalFile = File(modelDir, "model.gguf")
+
+        if (isModelValid(finalFile, expectedHash)) {
+            setProgress(androidx.work.workDataOf("progress" to 100))
+            return@withContext Result.success()
+        }
+
+        var connection: HttpURLConnection? = null
         try {
             createNotificationChannel()
             setForeground(createForegroundInfo(0))
 
-            val modelDir = File(applicationContext.filesDir, "models")
-            if (!modelDir.exists()) modelDir.mkdirs()
-
-            val partFile = File(modelDir, "model.gguf.part")
-            val finalFile = File(modelDir, "model.gguf")
-
-            var downloaded = if (partFile.exists()) partFile.length() else 0L
-            var lastReportedPercent = -1
-
-            val connection =
-                (URL(modelUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20000
-                    readTimeout = 30000
-                    requestMethod = "GET"
-
-                    if (downloaded > 0) {
-                        setRequestProperty("Range", "bytes=$downloaded-")
-                    }
-                }
+            var downloaded = if (partFile.isFile) partFile.length() else 0L
+            connection = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 30000
+                readTimeout = 60000
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("User-Agent", "PRAV-AI-Android")
+                if (downloaded > 0L) setRequestProperty("Range", "bytes=$downloaded-")
+            }
 
             connection.connect()
-
             val code = connection.responseCode
 
-            if (code !in 200..299) {
+            if (code == HttpURLConnection.HTTP_REQUESTED_RANGE_NOT_SATISFIABLE) {
                 connection.disconnect()
+                connection = null
+                partFile.delete()
+                return@withContext Result.retry()
+            }
+            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
                 return@withContext Result.retry()
             }
 
-            if (downloaded > 0 && code == 200) {
-                partFile.delete()
-                downloaded = 0
+            if (code == HttpURLConnection.HTTP_OK) {
+                // The server ignored Range; restart cleanly rather than appending duplicate bytes.
+                downloaded = 0L
+                if (partFile.exists()) partFile.delete()
+            } else {
+                val contentRange = connection.getHeaderField("Content-Range") ?: ""
+                val rangeStart = Regex("^bytes\\s+(\\d+)-", RegexOption.IGNORE_CASE)
+                    .find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                if (rangeStart == null || rangeStart != downloaded) {
+                    partFile.delete()
+                    return@withContext Result.retry()
+                }
             }
 
-            val totalBytes = if (code == 206) {
-                val range = connection.getHeaderField("Content-Range")
-                range?.substringAfterLast("/")?.toLongOrNull() ?: -1L
+            val totalBytes = if (code == HttpURLConnection.HTTP_PARTIAL) {
+                connection.getHeaderField("Content-Range")
+                    ?.substringAfterLast("/")?.toLongOrNull() ?: -1L
             } else {
                 connection.contentLengthLong
             }
+            val expectedResponseBytes = connection.contentLengthLong
+            var lastReportedPercent = -1
 
             connection.inputStream.use { input ->
                 RandomAccessFile(partFile, "rw").use { output ->
                     output.seek(downloaded)
-
-                    val buffer = ByteArray(64 * 1024)
-                    var count: Int
-
-                    while (input.read(buffer).also { count = it } != -1) {
-                        if (isStopped) {
-                            connection.disconnect()
-                            return@withContext Result.retry()
-                        }
-
+                    val buffer = ByteArray(256 * 1024)
+                    var responseBytes = 0L
+                    while (true) {
+                        if (isStopped) return@withContext Result.retry()
+                        val count = input.read(buffer)
+                        if (count < 0) break
                         output.write(buffer, 0, count)
                         downloaded += count
+                        responseBytes += count
 
-                        val percent = if (totalBytes > 0) {
-                            ((downloaded * 100) / totalBytes)
-                                .toInt().coerceIn(0, 100)
-                        } else {
-                            0
-                        }
+                        val percent = if (totalBytes > 0L) {
+                            ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                        } else 0
 
                         if (percent != lastReportedPercent) {
                             lastReportedPercent = percent
@@ -136,48 +167,34 @@ class ModelDownloadWorker(
                             setForeground(createForegroundInfo(percent))
                         }
                     }
+                    output.fd.sync()
+                    if (expectedResponseBytes > 0L && responseBytes != expectedResponseBytes) {
+                        return@withContext Result.retry()
+                    }
                 }
             }
 
             connection.disconnect()
+            connection = null
 
-            if (expectedHash.isNotBlank()) {
-                val actualHash = calculateSha256(partFile)
+            if (totalBytes > 0L && downloaded != totalBytes) return@withContext Result.retry()
 
-                if (!actualHash.equals(expectedHash, ignoreCase = true)) {
-                    partFile.delete()
-                    return@withContext Result.failure()
-                }
-            }
-
-            if (finalFile.exists()) finalFile.delete()
-
-            if (!partFile.renameTo(finalFile)) {
+            if (!isModelValid(partFile, expectedHash)) {
+                // A complete but invalid file must never be passed to the native model loader.
+                partFile.delete()
                 return@withContext Result.retry()
             }
 
+            if (finalFile.exists() && !finalFile.delete()) return@withContext Result.retry()
+            if (!partFile.renameTo(finalFile)) return@withContext Result.retry()
+
+            setProgress(androidx.work.workDataOf("progress" to 100))
             setForeground(createForegroundInfo(100))
             Result.success()
-
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             Result.retry()
-        }
-    }
-
-    private fun calculateSha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            var count: Int
-
-            while (input.read(buffer).also { count = it } != -1) {
-                digest.update(buffer, 0, count)
-            }
-        }
-
-        return digest.digest().joinToString("") {
-            "%02x".format(it)
+        } finally {
+            connection?.disconnect()
         }
     }
 
@@ -186,14 +203,13 @@ class ModelDownloadWorker(
             val manager = applicationContext.getSystemService(
                 Context.NOTIFICATION_SERVICE
             ) as NotificationManager
-
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "تنزيل نموذج PRAV AI",
-                NotificationManager.IMPORTANCE_LOW
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "تنزيل نموذج PRAV AI",
+                    NotificationManager.IMPORTANCE_LOW
+                )
             )
-
-            manager.createNotificationChannel(channel)
         }
     }
 
