@@ -111,7 +111,7 @@ class ModelDownloadWorker(
             connection.connect()
             val code = connection.responseCode
 
-            if (code == HttpURLConnection.HTTP_REQUESTED_RANGE_NOT_SATISFIABLE) {
+            if (code == 416) {
                 connection.disconnect()
                 connection = null
                 partFile.delete()
