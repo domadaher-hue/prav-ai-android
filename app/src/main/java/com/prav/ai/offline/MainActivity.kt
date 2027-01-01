@@ -25,6 +25,7 @@ import android.provider.MediaStore
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import java.util.Locale
@@ -47,12 +48,15 @@ class MainActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("prav_account", MODE_PRIVATE) }
     private fun token() = prefs.getString("token", "") ?: ""
     private var isOwner = false
+    private val bottomNavButtons = mutableListOf<TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
+            WindowCompat.setDecorFitsSystemWindows(window, true)
             window.statusBarColor = bg
             window.navigationBarColor = bg
+            window.decorView.systemUiVisibility = 0
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             buildNativeScreen()
             if (token().isBlank()) showAccountDialog() else { refreshSubscription(); checkOwner() }
@@ -193,8 +197,30 @@ class MainActivity : AppCompatActivity() {
         composer.addView(send, LinearLayout.LayoutParams(dp(46), dp(46)))
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
         root.addView(label("by adam daher  ·  PRAV AI", 10f, Color.rgb(112, 105, 128)).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
+            gravity = Gravity.CENTER; setPadding(0, dp(5), 0, dp(2))
         })
+        val bottomNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(5), dp(12), dp(3))
+        }
+        listOf("⌂" to "الرئيسية", "✦" to "الخدمات", "⚙" to "الإعدادات").forEachIndexed { index, pair ->
+            val button = TextView(this).apply {
+                text = pair.first
+                textSize = 24f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = navCircle(index == 0)
+                elevation = dp(if (index == 0) 14 else 4).toFloat()
+                contentDescription = pair.second
+                setOnClickListener { onBottomNavigation(index) }
+            }
+            bottomNavButtons.add(button)
+            bottomNav.addView(button, LinearLayout.LayoutParams(dp(58), dp(58)).apply {
+                marginStart = dp(22); marginEnd = dp(22)
+            })
+        }
+        root.addView(bottomNav, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
     }
 
@@ -209,12 +235,16 @@ class MainActivity : AppCompatActivity() {
             conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
         }
+        conn.useCaches = false
+        conn.setRequestProperty("Connection", "close")
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "{}"
         conn.disconnect()
-        val result = JSONObject(response)
-        if (code !in 200..299) throw IllegalStateException(result.optString("error", "تعذر تنفيذ الطلب"))
+        val result = try { JSONObject(response) } catch (_: Exception) {
+            throw IllegalStateException("استجابة الخادم غير مفهومة (HTTP $code): ${response.take(180)}")
+        }
+        if (code !in 200..299) throw IllegalStateException(result.optString("error").ifBlank { "فشل الطلب (HTTP $code)" })
         return result
     }
 
@@ -351,6 +381,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun openDamimo() {
         if (token().isBlank()) { showAccountDialog(); return }
+        thread {
+            try {
+                val subscription = apiRequest("GET", "/api/account/subscription")
+                if (!subscription.optBoolean("isPro")) {
+                    runOnUiThread {
+                        AlertDialog.Builder(this).setTitle("دميمو PRO 🔒")
+                            .setMessage("ميزة إنشاء الصور والشرح المصوّر متاحة للمشتركين فقط. الاشتراك 50 جنيهًا شهريًا، والتفعيل بعد مراجعة إيصال التحويل.")
+                            .setPositiveButton("عرض الاشتراك") { _, _ -> openSubscription() }
+                            .setNegativeButton("إغلاق", null).show()
+                    }
+                    return@thread
+                }
+                runOnUiThread { showDamimoPrompt() }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, e.message ?: "تعذر التحقق من الاشتراك", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun showDamimoPrompt() {
         val prompt = EditText(this).apply { hint = "اكتب وصف الصورة التي تريد إنشاءها"; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY); minLines = 3 }
         AlertDialog.Builder(this).setTitle("دميمو — إنشاء الصور PRO").setView(prompt)
             .setPositiveButton("إنشاء") { _, _ ->
@@ -416,16 +466,18 @@ class MainActivity : AppCompatActivity() {
         loading = true; send.isEnabled = false
         val waiting = addMessage("دميمو", "بفكر في سؤالك…", false)
         thread {
-            val online = if (token().isNotBlank()) runCatching {
+            val onlineResult = if (token().isNotBlank()) runCatching {
                 apiRequest("POST", "/api/ai/chat", JSONObject().put("question", question)).optString("reply")
-            }.getOrNull().orEmpty() else ""
+            } else Result.failure(IllegalStateException("سجّل الدخول أولاً."))
+            val online = onlineResult.getOrNull().orEmpty()
+            val serverError = onlineResult.exceptionOrNull()?.message ?: ""
             if (online.isNotBlank()) {
                 runOnUiThread { waiting.text = online; loading = false; send.isEnabled = true; scroll.post { scroll.fullScroll(View.FOCUS_DOWN) } }
             } else if (engine.isReady()) {
                 engine.askAsync(question) { answer -> waiting.text = answer; loading = false; send.isEnabled = true; scroll.post { scroll.fullScroll(View.FOCUS_DOWN) } }
             } else {
                 runOnUiThread {
-                    waiting.text = if (token().isBlank()) "سجّل الدخول لاستخدام المدرس الذكي أونلاين، أو نزّل النموذج لاستخدامه دون إنترنت." else "تعذر الاتصال بالخادم، والنموذج المحلي غير جاهز. تحقق من الإنترنت أو نزّل النموذج."
+                    waiting.text = if (token().isBlank()) "سجّل الدخول لاستخدام المدرس الذكي أونلاين، أو نزّل النموذج لاستخدامه دون إنترنت." else "تعذر الاتصال بالخادم، والنموذج المحلي غير جاهز.\nسبب الخطأ: ${serverError.ifBlank { "اتصال غير معروف" }}\nتحقق من الإنترنت وحاول مرة أخرى."
                     loading = false; send.isEnabled = true
                 }
             }
@@ -488,6 +540,60 @@ class MainActivity : AppCompatActivity() {
             loading = false
             status.text = if (ready) "دميمو جاهز — الأسئلة النصية تعمل دون إنترنت" else "تعذر تشغيل المحرك المحلي على هذا الجهاز"
             if (ready) addMessage("دميمو", "أنا جاهز! تقدر تسألني حتى بدون إنترنت. ✨", false)
+        }
+    }
+
+
+    private fun navCircle(selected: Boolean) = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        if (selected) intArrayOf(pink, purple, blue) else intArrayOf(Color.rgb(37, 29, 52), Color.rgb(23, 23, 35))
+    ).apply {
+        shape = GradientDrawable.OVAL
+        setStroke(dp(if (selected) 2 else 1), if (selected) Color.rgb(231, 177, 255) else Color.rgb(91, 71, 119))
+    }
+
+    private fun onBottomNavigation(index: Int) {
+        bottomNavButtons.forEachIndexed { i, button ->
+            val selected = i == index
+            button.background = navCircle(selected)
+            button.animate().scaleX(if (selected) 1.13f else 0.94f)
+                .scaleY(if (selected) 1.13f else 0.94f)
+                .translationY(if (selected) -dp(5).toFloat() else 0f)
+                .setDuration(180).start()
+            button.elevation = dp(if (selected) 16 else 3).toFloat()
+        }
+        when (index) {
+            0 -> {
+                val content = findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as? LinearLayout
+                content?.let { it.getChildAt(0)?.requestFocus() }
+                scroll.post { scroll.smoothScrollTo(0, 0) }
+            }
+            1 -> {
+                val options = arrayOf("المدرس الذكي", "دميمو PRO", "الترجمة", "ملفات PDF", "الاشتراك")
+                AlertDialog.Builder(this).setTitle("خدمات PRAV AI").setItems(options) { _, which ->
+                    when (which) {
+                        0 -> scroll.post { scroll.smoothScrollTo(0, 0) }
+                        1 -> openDamimo()
+                        2 -> Toast.makeText(this, "خدمة الترجمة متاحة من موقع PRAV AI حاليًا.", Toast.LENGTH_LONG).show()
+                        3 -> Toast.makeText(this, "خدمة ملفات PDF قيد ربطها بالواجهة الأصلية.", Toast.LENGTH_LONG).show()
+                        4 -> openSubscription()
+                    }
+                }.show()
+            }
+            2 -> {
+                val options = arrayOf("حسابي", "الاشتراك", "تسجيل الخروج")
+                AlertDialog.Builder(this).setTitle("الإعدادات").setItems(options) { _, which ->
+                    when (which) {
+                        0 -> showAccountDialog()
+                        1 -> openSubscription()
+                        2 -> {
+                            prefs.edit().clear().apply()
+                            Toast.makeText(this, "تم تسجيل الخروج", Toast.LENGTH_SHORT).show()
+                            showAccountDialog()
+                        }
+                    }
+                }.show()
+            }
         }
     }
 
