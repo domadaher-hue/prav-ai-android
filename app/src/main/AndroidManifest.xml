@@ -16,7 +16,7 @@
         android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".offline.MainActivity"
             android:exported="true">
 
             <intent-filter>
