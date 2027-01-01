@@ -49,7 +49,7 @@ Java_com_prav_ai_offline_LocalAiEngine_nativeLoad(
 
     llama_context_params params = llama_context_default_params();
     params.n_ctx = 2048;
-    params.n_batch = 512;
+    // Smaller batches reduce peak RAM during model startup/inference on tablets.\n    params.n_batch = 128;
 
     ctx = llama_init_from_model(model, params);
 
