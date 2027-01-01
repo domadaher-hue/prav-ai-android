@@ -3,6 +3,12 @@ package com.prav.ai.offline
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.LinearGradient
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -95,14 +101,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(13), dp(15), dp(13), dp(15))
             background = rounded(Color.rgb(23, 19, 37), 26, Color.rgb(82, 48, 104))
         }
-        val mascot = TextView(this).apply {
-            text = "🤖"; textSize = 48f; gravity = Gravity.CENTER
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(92, 42, 132), pink, blue)).apply {
-                shape = GradientDrawable.OVAL
-                setStroke(dp(2), Color.rgb(185, 125, 255))
-            }
-            elevation = dp(12).toFloat()
-        }
+        val mascot = RobotMascotView()
         hero.addView(mascot, LinearLayout.LayoutParams(dp(92), dp(92)))
         val welcome = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), 0, 0, 0) }
         welcome.addView(label("أهلاً بك 👋", 13f, Color.rgb(205, 180, 255)))
@@ -543,6 +542,74 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+
+    private inner class RobotMascotView : View(this@MainActivity) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        init { setLayerType(View.LAYER_TYPE_SOFTWARE, null) }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val side = minOf(width, height).toFloat()
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = side * .47f
+            paint.shader = RadialGradient(cx - r*.28f, cy - r*.35f, r*1.55f,
+                intArrayOf(Color.rgb(255, 75, 190), Color.rgb(143, 45, 205), Color.rgb(37, 85, 225)),
+                null, Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy, r, paint)
+            paint.shader = null
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(2).toFloat()
+            paint.color = Color.rgb(226, 170, 255)
+            canvas.drawCircle(cx, cy, r-dp(1), paint)
+            paint.style = Paint.Style.FILL
+
+            val head = RectF(cx-r*.57f, cy-r*.42f, cx+r*.57f, cy+r*.48f)
+            paint.color = Color.BLACK
+            paint.setShadowLayer(dp(8).toFloat(), 0f, dp(5).toFloat(), Color.rgb(15, 0, 30))
+            canvas.drawRoundRect(head, r*.2f, r*.2f, paint)
+            paint.clearShadowLayer()
+            paint.shader = LinearGradient(head.left, head.top, head.right, head.bottom,
+                intArrayOf(Color.rgb(238, 205, 255), Color.rgb(157, 114, 190), Color.rgb(95, 64, 132)),
+                null, Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(head, r*.2f, r*.2f, paint)
+            paint.shader = null
+            paint.color = Color.argb(90,255,255,255)
+            canvas.drawRoundRect(head.left+dp(3), head.top+dp(3), head.right-dp(3), head.top+r*.18f,
+                r*.12f, r*.12f, paint)
+
+            val eyeY = cy-r*.04f
+            for (x in listOf(cx-r*.27f, cx+r*.27f)) {
+                paint.shader = RadialGradient(x-r*.035f, eyeY-r*.04f, r*.15f,
+                    intArrayOf(Color.WHITE, Color.rgb(255, 178, 225), Color.rgb(224, 82, 175)),
+                    null, Shader.TileMode.CLAMP)
+                canvas.drawCircle(x, eyeY, r*.12f, paint)
+                paint.shader = null
+                paint.color = Color.argb(100,255,255,255)
+                canvas.drawCircle(x-r*.035f, eyeY-r*.045f, r*.035f, paint)
+            }
+            paint.color = Color.rgb(255, 64, 105)
+            val nose = android.graphics.Path().apply {
+                moveTo(cx, eyeY+r*.13f); lineTo(cx-r*.055f, eyeY+r*.23f); lineTo(cx+r*.055f, eyeY+r*.23f); close()
+            }
+            canvas.drawPath(nose, paint)
+            val mouth = RectF(cx-r*.24f, cy+r*.22f, cx+r*.24f, cy+r*.36f)
+            paint.color = Color.rgb(58, 35, 78)
+            canvas.drawRoundRect(mouth, r*.04f, r*.04f, paint)
+            paint.color = Color.rgb(255, 220, 245)
+            for (i in 0..4) {
+                val x = mouth.left + (i+.5f)*mouth.width/5f
+                canvas.drawRoundRect(x-dp(1), mouth.top+dp(2), x+dp(1), mouth.bottom-dp(2), dp(2).toFloat(), dp(2).toFloat(), paint)
+            }
+            paint.color = Color.rgb(232, 180, 255)
+            canvas.drawRoundRect(cx-dp(3), cy-r*.72f, cx+dp(3), cy-r*.40f, dp(3).toFloat(), dp(3).toFloat(), paint)
+            paint.shader = RadialGradient(cx, cy-r*.74f, dp(8).toFloat(),
+                intArrayOf(Color.WHITE, pink, purple), null, Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy-r*.74f, dp(7).toFloat(), paint)
+            paint.shader = null
+        }
+    }
 
     private fun navCircle(selected: Boolean) = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
