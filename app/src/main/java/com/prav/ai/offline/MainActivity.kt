@@ -12,6 +12,12 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.*
+import android.app.AlertDialog
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.io.OutputStreamWriter
+import kotlin.concurrent.thread
 import androidx.appcompat.app.AppCompatActivity
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -31,6 +37,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var download: TextView
     private lateinit var send: TextView
     private var loading = false
+    private val apiBase = "https://prav-ai-api-new.domadaher.workers.dev"
+    private val prefs by lazy { getSharedPreferences("prav_account", MODE_PRIVATE) }
+    private fun token() = prefs.getString("token", "") ?: ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +47,7 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = bg
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         buildNativeScreen()
+        if (token().isBlank()) showAccountDialog() else refreshSubscription()
         observeDownload()
         if (LocalAiEngine.getModelFile(this).exists()) loadModel()
     }
@@ -59,7 +69,7 @@ class MainActivity : AppCompatActivity() {
         brand.addView(label("PRAV AI", 19f, Color.WHITE, true))
         brand.addView(label("المدرس الذكي • دميمو", 11f, Color.LTGRAY))
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(glassPill("✦  3D AI"))
+        header.addView(glassPill("حسابي").apply { setOnClickListener { showAccountDialog() } })
         root.addView(header)
 
         val hero = LinearLayout(this).apply {
@@ -174,6 +184,64 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+
+    private fun apiRequest(method: String, path: String, body: JSONObject? = null): JSONObject {
+        val conn = URL(apiBase + path).openConnection() as HttpURLConnection
+        conn.requestMethod = method
+        conn.connectTimeout = 15000; conn.readTimeout = 30000
+        conn.setRequestProperty("Accept", "application/json")
+        if (token().isNotBlank()) conn.setRequestProperty("Authorization", "Bearer " + token())
+        if (body != null) {
+            conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+        }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "{}"
+        conn.disconnect()
+        val result = JSONObject(response)
+        if (code !in 200..299) throw IllegalStateException(result.optString("error", "تعذر تنفيذ الطلب"))
+        return result
+    }
+
+    private fun showAccountDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), 0) }
+        val name = EditText(this).apply { hint = "الاسم (لإنشاء حساب جديد فقط)"; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY) }
+        val phone = EditText(this).apply { hint = "رقم الهاتف"; inputType = 3; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY) }
+        val password = EditText(this).apply { hint = "كلمة المرور"; inputType = 129; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY) }
+        box.addView(name); box.addView(phone); box.addView(password)
+        AlertDialog.Builder(this).setTitle(if (token().isBlank()) "تسجيل الدخول إلى PRAV AI" else "حساب PRAV AI")
+            .setView(box)
+            .setPositiveButton(if (token().isBlank()) "دخول / إنشاء حساب" else "تحديث الاشتراك") { _, _ ->
+                if (token().isBlank()) thread {
+                    try {
+                        val data = JSONObject().put("phone", phone.text.toString()).put("password", password.text.toString())
+                        if (name.text.toString().isNotBlank()) data.put("name", name.text.toString())
+                        val result = apiRequest("POST", if (name.text.toString().isBlank()) "/auth/login" else "/auth/register", data)
+                        prefs.edit().putString("token", result.optString("token")).putString("name", result.optJSONObject("user")?.optString("name") ?: "").apply()
+                        runOnUiThread { Toast.makeText(this, "تم تسجيل الدخول", Toast.LENGTH_LONG).show(); refreshSubscription() }
+                    } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "تعذر تسجيل الدخول", Toast.LENGTH_LONG).show() } }
+                } else refreshSubscription()
+            }
+            .setNegativeButton(if (token().isBlank()) "إلغاء" else "تسجيل خروج") { _, _ ->
+                if (token().isNotBlank()) { prefs.edit().clear().apply(); Toast.makeText(this, "تم تسجيل الخروج", Toast.LENGTH_SHORT).show() }
+            }.show()
+    }
+
+    private fun refreshSubscription() {
+        if (token().isBlank()) return
+        thread {
+            try {
+                val data = apiRequest("GET", "/api/account/subscription")
+                val active = data.optBoolean("isPro")
+                runOnUiThread {
+                    val message = if (active) "اشتراك دميمو PRO نشط حتى " + data.optString("expiresAt") else "الحساب متصل — دميمو PRO يحتاج اشتراكًا"
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                }
+            } catch (_: Exception) { }
+        }
+    }
+
     private fun startVoiceInput() {
         try {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -200,14 +268,22 @@ class MainActivity : AppCompatActivity() {
         val question = input.text.toString().trim()
         if (question.isEmpty() || loading) return
         input.setText(""); addMessage("أنت", question, true)
-        if (!engine.isReady()) {
-            addMessage("دميمو", "حمّل النموذج المحلي أولاً وانتظر حتى يصبح جاهزاً.", false); return
-        }
         loading = true; send.isEnabled = false
         val waiting = addMessage("دميمو", "بفكر في سؤالك…", false)
-        engine.askAsync(question) { answer ->
-            waiting.text = answer; loading = false; send.isEnabled = true
-            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        thread {
+            val online = if (token().isNotBlank()) runCatching {
+                apiRequest("POST", "/api/ai/chat", JSONObject().put("question", question)).optString("reply")
+            }.getOrNull().orEmpty() else ""
+            if (online.isNotBlank()) {
+                runOnUiThread { waiting.text = online; loading = false; send.isEnabled = true; scroll.post { scroll.fullScroll(View.FOCUS_DOWN) } }
+            } else if (engine.isReady()) {
+                engine.askAsync(question) { answer -> waiting.text = answer; loading = false; send.isEnabled = true; scroll.post { scroll.fullScroll(View.FOCUS_DOWN) } }
+            } else {
+                runOnUiThread {
+                    waiting.text = if (token().isBlank()) "سجّل الدخول لاستخدام المدرس الذكي أونلاين، أو نزّل النموذج لاستخدامه دون إنترنت." else "تعذر الاتصال بالخادم، والنموذج المحلي غير جاهز. تحقق من الإنترنت أو نزّل النموذج."
+                    loading = false; send.isEnabled = true
+                }
+            }
         }
     }
 
