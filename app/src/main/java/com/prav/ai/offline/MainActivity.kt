@@ -608,7 +608,7 @@ class MainActivity : AppCompatActivity() {
             canvas.drawRoundRect(mouth, r*.04f, r*.04f, paint)
             paint.color = Color.rgb(255, 220, 245)
             for (i in 0..4) {
-                val x = mouth.left + (i+.5f)*mouth.width/5f
+                val x = mouth.left + (i+.5f)*mouth.width()/5f
                 canvas.drawRoundRect(x-dp(1), mouth.top+dp(2), x+dp(1), mouth.bottom-dp(2), dp(2).toFloat(), dp(2).toFloat(), paint)
             }
             paint.color = Color.rgb(232, 180, 255)
