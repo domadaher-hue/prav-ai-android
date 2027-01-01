@@ -50,13 +50,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        buildNativeScreen()
-        if (token().isBlank()) showAccountDialog() else { refreshSubscription(); checkOwner() }
-        observeDownload()
-        if (LocalAiEngine.getModelFile(this).exists()) loadModel()
+        try {
+            window.statusBarColor = bg
+            window.navigationBarColor = bg
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            buildNativeScreen()
+            if (token().isBlank()) showAccountDialog() else { refreshSubscription(); checkOwner() }
+            observeDownload()
+            if (LocalAiEngine.getModelFile(this).exists()) loadModel()
+        } catch (error: Throwable) {
+            android.util.Log.e("PRAV_AI_STARTUP", "Startup failed", error)
+            showStartupError(error)
+        }
     }
 
     private fun buildNativeScreen() {
@@ -511,3 +516,45 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 }
+
+    private fun showStartupError(error: Throwable) {
+        val details = buildString {
+            append(error.javaClass.simpleName)
+            append(": ")
+            append(error.localizedMessage ?: "No error message")
+            error.cause?.let {
+                append("\nCause: ")
+                append(it.javaClass.simpleName)
+                append(": ")
+                append(it.localizedMessage ?: "")
+            }
+        }
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setBackgroundColor(bg)
+        }
+        screen.addView(TextView(this).apply {
+            text = "PRAV AI — تعذر بدء التشغيل"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        })
+        screen.addView(TextView(this).apply {
+            text = "تم تسجيل تفاصيل الخطأ. ابعتلنا النص التالي عشان نحدد المشكلة:\n\n$details"
+            textSize = 14f
+            setTextColor(Color.LTGRAY)
+            setTextIsSelectable(true)
+            setPadding(0, dp(18), 0, dp(18))
+        })
+        screen.addView(TextView(this).apply {
+            text = "إغلاق"
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            background = gradient(GradientDrawable.Orientation.LEFT_RIGHT, 16)
+            setOnClickListener { finish() }
+        })
+        setContentView(screen)
+    }
