@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -42,3 +42,13 @@ jobs:
           name: PRAV-AI-APK
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish public APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk PRAV-AI.apk
+          gh release create v1.0.0 PRAV-AI.apk \
+            --title "PRAV AI Android v1.0.0" \
+            --notes "PRAV AI Android application APK." \
+            --target "${GITHUB_SHA}"
