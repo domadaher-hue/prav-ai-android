@@ -204,6 +204,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(12), dp(5), dp(12), dp(3))
         }
         listOf("⌂" to "الرئيسية", "✦" to "الخدمات", "⚙" to "الإعدادات").forEachIndexed { index, pair ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(10), 0, dp(10), 0)
+            }
             val button = TextView(this).apply {
                 text = pair.first
                 textSize = 24f
@@ -214,10 +219,14 @@ class MainActivity : AppCompatActivity() {
                 contentDescription = pair.second
                 setOnClickListener { onBottomNavigation(index) }
             }
+            val caption = label(pair.second, 9f, if (index == 0) Color.rgb(255, 150, 220) else Color.LTGRAY, index == 0).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, 0)
+            }
             bottomNavButtons.add(button)
-            bottomNav.addView(button, LinearLayout.LayoutParams(dp(58), dp(58)).apply {
-                marginStart = dp(22); marginEnd = dp(22)
-            })
+            item.addView(button, LinearLayout.LayoutParams(dp(52), dp(52)))
+            item.addView(caption, LinearLayout.LayoutParams(-1, -2))
+            bottomNav.addView(item, LinearLayout.LayoutParams(dp(104), -2))
         }
         root.addView(bottomNav, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
