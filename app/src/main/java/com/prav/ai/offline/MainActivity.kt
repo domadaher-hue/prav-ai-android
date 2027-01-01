@@ -29,6 +29,7 @@ import android.util.Base64
 import android.net.Uri
 import android.provider.MediaStore
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlin.concurrent.thread
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
@@ -50,6 +51,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var download: TextView
     private lateinit var send: TextView
     private var loading = false
+    @Volatile private var modelValidationRunning = false
+    @Volatile private var modelVerified = false
     private val apiBase = "https://prav-ai-api-new.domadaher.workers.dev"
     private val prefs by lazy { getSharedPreferences("prav_account", MODE_PRIVATE) }
     private fun token() = prefs.getString("token", "") ?: ""
@@ -67,7 +70,6 @@ class MainActivity : AppCompatActivity() {
             buildNativeScreen()
             if (token().isBlank()) showAccountDialog() else { refreshSubscription(); checkOwner() }
             observeDownload()
-            if (LocalAiEngine.getModelFile(this).exists()) loadModel()
         } catch (error: Throwable) {
             android.util.Log.e("PRAV_AI_STARTUP", "Startup failed", error)
             showStartupError(error)
@@ -515,11 +517,40 @@ class MainActivity : AppCompatActivity() {
         WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData("prav_model_download").observe(this) { infos ->
             val model = LocalAiEngine.getModelFile(this)
             val info = infos?.firstOrNull()
-            if (model.isFile && model.length() > 0) {
-                status.text = "النموذج محفوظ — جاري تشغيل دميمو"
-                download.text = "✓ تم تنزيل النموذج"; download.isEnabled = false
-                loadModel(); return@observe
+
+            if (modelVerified) {
+                status.text = "النموذج سليم — جاري تشغيل دميمو"
+                download.text = "✓ تم التحقق من النموذج"; download.isEnabled = false
+                loadModel()
+                return@observe
             }
+
+            if (model.isFile && model.length() > 0L) {
+                status.text = "جاري فحص سلامة النموذج..."
+                download.text = "جاري التحقق..."; download.isEnabled = false
+                if (!modelValidationRunning) {
+                    modelValidationRunning = true
+                    thread {
+                        val valid = ModelDownloadWorker.isModelValid(model, BuildConfig.MODEL_SHA256)
+                        runOnUiThread {
+                            modelValidationRunning = false
+                            if (valid) {
+                                modelVerified = true
+                                status.text = "النموذج سليم — جاري تشغيل دميمو"
+                                download.text = "✓ تم التحقق من النموذج"; download.isEnabled = false
+                                loadModel()
+                            } else {
+                                model.delete()
+                                File(model.parentFile, "model.gguf.part").delete()
+                                status.text = "ملف النموذج غير مكتمل أو تالف"
+                                download.text = "إعادة تنزيل النموذج"; download.isEnabled = true
+                            }
+                        }
+                    }
+                }
+                return@observe
+            }
+
             when (info?.state) {
                 WorkInfo.State.RUNNING -> {
                     val p = info.progress.getInt("progress", 0)
@@ -527,10 +558,11 @@ class MainActivity : AppCompatActivity() {
                     download.text = "جاري التنزيل $p%"; download.isEnabled = false
                 }
                 WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
-                    status.text = "التنزيل في الانتظار"; download.text = "التنزيل في الانتظار"; download.isEnabled = false
+                    status.text = "التنزيل في الانتظار"
+                    download.text = "التنزيل في الانتظار"; download.isEnabled = false
                 }
                 WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> {
-                    status.text = "تعذر التنزيل — حاول مرة أخرى"
+                    status.text = "تعذر التنزيل — اضغط لإعادة المحاولة"
                     download.text = "إعادة تنزيل النموذج"; download.isEnabled = true
                 }
                 else -> {
