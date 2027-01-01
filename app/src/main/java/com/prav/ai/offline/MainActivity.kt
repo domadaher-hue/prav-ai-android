@@ -19,6 +19,9 @@ import java.net.URL
 import java.io.OutputStreamWriter
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.net.Uri
+import android.provider.MediaStore
+import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
 import androidx.appcompat.app.AppCompatActivity
 import androidx.work.WorkInfo
@@ -72,6 +75,7 @@ class MainActivity : AppCompatActivity() {
         brand.addView(label("PRAV AI", 19f, Color.WHITE, true))
         brand.addView(label("المدرس الذكي • دميمو", 11f, Color.LTGRAY))
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(glassPill("اشتراك").apply { setOnClickListener { openSubscription() } })
         header.addView(glassPill("حسابي").apply { setOnClickListener { showAccountDialog() } })
         root.addView(header)
 
@@ -232,6 +236,37 @@ class MainActivity : AppCompatActivity() {
             }.show()
     }
 
+
+    private fun openSubscription() {
+        if (token().isBlank()) { showAccountDialog(); return }
+        thread {
+            try {
+                val sub = apiRequest("GET", "/api/account/subscription")
+                runOnUiThread {
+                    val active = sub.optBoolean("isPro")
+                    val msg = if (active) "اشتراك دميمو PRO نشط حتى " + sub.optString("expiresAt") else "دميمو PRO — 50 جنيه شهريًا. حوّل إلى 01069323268 ثم أرفق صورة الإيصال. التفعيل بعد مراجعة المالك."
+                    AlertDialog.Builder(this).setTitle("اشتراك دميمو").setMessage(msg)
+                        .setPositiveButton(if (active) "حسنًا" else "إرفاق إيصال التحويل") { _, _ ->
+                            if (!active) startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }, 72)
+                        }.setNegativeButton("إغلاق", null).show()
+                }
+            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "تعذر قراءة الاشتراك", Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun submitPaymentProof(uri: Uri) {
+        thread {
+            try {
+                val bitmap = MediaStore.Images.Media.getBitmap(contentResolver, uri)
+                val scaled = if (bitmap.width > 1200) Bitmap.createScaledBitmap(bitmap, 1200, (bitmap.height * 1200f / bitmap.width).toInt(), true) else bitmap
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 72, out)
+                val data = "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                apiRequest("POST", "/api/subscription/proof", JSONObject().put("imageData", data).put("contentType", "image/jpeg"))
+                runOnUiThread { Toast.makeText(this, "تم إرسال الإيصال. انتظر مراجعة المالك.", Toast.LENGTH_LONG).show() }
+            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "تعذر إرسال الإيصال", Toast.LENGTH_LONG).show() } }
+        }
+    }
 
     private fun checkOwner() {
         if (token().isBlank()) return
