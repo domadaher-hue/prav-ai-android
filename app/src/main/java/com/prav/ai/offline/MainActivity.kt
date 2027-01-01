@@ -398,6 +398,8 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == 71 && resultCode == Activity.RESULT_OK) {
             val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) { input.setText(spoken); input.setSelection(spoken.length) }
+        } else if (requestCode == 72 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { submitPaymentProof(it) }
         }
     }
 
