@@ -703,8 +703,10 @@ class MainActivity : AppCompatActivity() {
                         waiting.text = result.exceptionOrNull()?.message ?: "تعذر إنشاء الصورة."
                     } else {
                         val explanation = response?.optString("text").orEmpty().ifBlank { "تم إنشاء الرسم التعليمي." }
-                        waiting.text = explanation
-                        addGeneratedImage(imageData, explanation)
+                        val imageNote = response?.optString("imageNote").orEmpty()
+                        val fullExplanation = if (imageNote.isBlank()) explanation else "$explanation\n\n$imageNote"
+                        waiting.text = fullExplanation
+                        addGeneratedImage(imageData, fullExplanation)
                     }
                     saveConversation()
                     chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
