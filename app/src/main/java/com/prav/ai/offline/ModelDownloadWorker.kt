@@ -35,7 +35,7 @@ class ModelDownloadWorker(
                 androidx.work.OneTimeWorkRequestBuilder<ModelDownloadWorker>()
                     .setConstraints(
                         Constraints.Builder()
-                            .setRequiredNetworkType(NetworkType.CONNECTED)
+                            .setRequiredNetworkType(NetworkType.UNMETERED)
                             .build()
                     )
                     .setInputData(
