@@ -549,7 +549,7 @@ class MainActivity : AppCompatActivity() {
         }
         welcome.addView(proInfo, LinearLayout.LayoutParams(-1, -2))
         val download = TextView(this).apply {
-            text = "تنزيل نموذج المحادثة المحلي Qwen3 • نحو 940 MB"
+            text = "تنزيل نموذج المحادثة المحلي Qwen3 • نحو 1.07 GB"
             textSize = 11f
             setTextColor(Color.rgb(255, 174, 216))
             gravity = Gravity.CENTER
