@@ -643,12 +643,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showGeneratedImage(dataUrl: String) {
-        val encoded=dataUrl.substringAfter("base64,","")
-        val bytes=runCatching { Base64.decode(encoded,Base64.DEFAULT) }.getOrNull() ?: return
-        val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size) ?: return
-        val image=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(8),dp(8),dp(8),dp(8)) }
-        android.app.AlertDialog.Builder(this).setTitle("صورة دميمو ✨").setView(image).setPositiveButton("إغلاق",null).show()
+    private fun addGeneratedImage(dataUrl: String, explanation: String) {
+        val encoded = dataUrl.substringAfter("base64,", "")
+        val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull() ?: return
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bg(Color.rgb(25, 23, 39), Color.rgb(103, 75, 130), 18f)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        val imageData = if (dataUrl.startsWith("data:image/svg+xml", true)) {
+            val svg = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull().orEmpty()
+            android.webkit.WebView(this).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                settings.javaScriptEnabled = false
+                loadDataWithBaseURL(null, svg, "image/svg+xml", "UTF-8", null)
+            }
+        } else {
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
+            ImageView(this).apply {
+                setImageBitmap(bitmap)
+                adjustViewBounds = true
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+        }
+        card.addView(imageData, LinearLayout.LayoutParams(-1, dp(310)))
+        if (explanation.isNotBlank()) {
+            card.addView(text(explanation, 13f, white).apply {
+                setPadding(dp(6), dp(10), dp(6), dp(6))
+                gravity = Gravity.RIGHT
+            })
+        }
+        val lp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+        messages.addView(card, lp)
+        saveConversation()
+        chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
     private fun sendMessage() {
@@ -659,22 +687,33 @@ class MainActivity : AppCompatActivity() {
         input.text.clear()
         val waiting = addBubble("دميمو بيفكر...", false, false)
 
-        if (question.startsWith("عايز أعمل صورة:")) {
+        val imageRequest = question.startsWith("عايز أعمل صورة:") ||
+            Regex("(?i)(ارسم|ارسمي|ارسملي|ارسم\\\\s+لي|اعمل\\\\s+صورة|اعمللي\\\\s+صورة|صمم\\\\s+صورة|أنشئ\\\\s+صورة|انشئ\\\\s+صورة|generate\\\\s+(an?\\\\s+)?image|draw\\\\s+)").containsMatchIn(question)
+        if (imageRequest) {
             val token = authPrefs.getString("token", null)
+            val imagePrompt = question.removePrefix("عايز أعمل صورة:").trim()
             apiExecutor.execute {
                 val result = runCatching {
-                    val response = apiRequest(
+                    apiRequest(
                         "/api/ai/image",
-                        JSONObject().put("prompt", question.removePrefix("عايز أعمل صورة:").trim()),
+                        JSONObject().put("prompt", imagePrompt),
                         token
                     )
-                    response.optString("imageData")
                 }
                 mainHandler.post {
-                    val imageData = result.getOrNull()
-                    if (imageData.isNullOrBlank()) {
+                    val response = result.getOrNull()
+                    val imageData = response?.optString("imageData").orEmpty()
+                    if (imageData.isBlank()) {
                         waiting.text = result.exceptionOrNull()?.message ?: "تعذر إنشاء الصورة."
                     } else {
+                        waiting.text = response?.optString("text").orEmpty().ifBlank { "تم إنشاء الرسم التعليمي." }
+                        addGeneratedImage(imageData, waiting.text.toString())
+                    }
+                    saveConversation()
+                    chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+                }
+            }
+        } else {
                         waiting.text = "تم إنشاء الصورة ✨"
                         showGeneratedImage(imageData)
                     }
