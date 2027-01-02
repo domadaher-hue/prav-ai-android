@@ -185,9 +185,15 @@ class MainActivity : AppCompatActivity() {
         buildApp()
         restoreConversation()
         observeModelDownload()
-        aiEngine.loadAsync(this) { ready ->
-            if (::modelStatus.isInitialized) modelStatus.text =
-                if (ready) "● دميمو جاهز — يعمل دون إنترنت" else "النموذج المحلي غير محمّل"
+        val localModel = LocalAiEngine.getModelFile(this)
+        if (!localModel.isFile || localModel.length() == 0L) {
+            ModelDownloadWorker.enqueue(this, BuildConfig.MODEL_URL, BuildConfig.MODEL_SHA256)
+            modelStatus.text = "جاري تنزيل نموذج دميمو لأول مرة — التنزيل مستمر في الخلفية"
+        } else {
+            aiEngine.loadAsync(this) { ready ->
+                if (::modelStatus.isInitialized) modelStatus.text =
+                    if (ready) "● دميمو جاهز — يعمل دون إنترنت" else "تعذّر تشغيل النموذج المحلي"
+            }
         }
     }
 
