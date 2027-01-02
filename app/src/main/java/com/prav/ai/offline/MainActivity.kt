@@ -688,17 +688,13 @@ class MainActivity : AppCompatActivity() {
         val waiting = addBubble("دميمو بيفكر...", false, false)
 
         val imageRequest = question.startsWith("عايز أعمل صورة:") ||
-            Regex("(?i)(ارسم|ارسمي|ارسملي|ارسم\\\\s+لي|اعمل\\\\s+صورة|اعمللي\\\\s+صورة|صمم\\\\s+صورة|أنشئ\\\\s+صورة|انشئ\\\\s+صورة|generate\\\\s+(an?\\\\s+)?image|draw\\\\s+)").containsMatchIn(question)
+            Regex("(?i)(ارسم|ارسمي|ارسملي|ارسم\\s+لي|اعمل\\s+صورة|اعمللي\\s+صورة|صمم\\s+صورة|أنشئ\\s+صورة|انشئ\\s+صورة|generate\\s+(an?\\s+)?image|draw\\s+)").containsMatchIn(question)
         if (imageRequest) {
             val token = authPrefs.getString("token", null)
             val imagePrompt = question.removePrefix("عايز أعمل صورة:").trim()
             apiExecutor.execute {
                 val result = runCatching {
-                    apiRequest(
-                        "/api/ai/image",
-                        JSONObject().put("prompt", imagePrompt),
-                        token
-                    )
+                    apiRequest("/api/ai/image", JSONObject().put("prompt", imagePrompt), token)
                 }
                 mainHandler.post {
                     val response = result.getOrNull()
@@ -706,16 +702,9 @@ class MainActivity : AppCompatActivity() {
                     if (imageData.isBlank()) {
                         waiting.text = result.exceptionOrNull()?.message ?: "تعذر إنشاء الصورة."
                     } else {
-                        waiting.text = response?.optString("text").orEmpty().ifBlank { "تم إنشاء الرسم التعليمي." }
-                        addGeneratedImage(imageData, waiting.text.toString())
-                    }
-                    saveConversation()
-                    chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
-                }
-            }
-        } else {
-                        waiting.text = "تم إنشاء الصورة ✨"
-                        showGeneratedImage(imageData)
+                        val explanation = response?.optString("text").orEmpty().ifBlank { "تم إنشاء الرسم التعليمي." }
+                        waiting.text = explanation
+                        addGeneratedImage(imageData, explanation)
                     }
                     saveConversation()
                     chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
