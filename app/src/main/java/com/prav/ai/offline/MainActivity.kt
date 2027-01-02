@@ -543,7 +543,7 @@ class MainActivity : AppCompatActivity() {
         }
         welcome.addView(proInfo, LinearLayout.LayoutParams(-1, -2))
         val download = TextView(this).apply {
-            text = "تنزيل نموذج العمل دون إنترنت • نحو 491 MB"
+            text = "تنزيل نموذج المحادثة المحلي Qwen3 • نحو 940 MB"
             textSize = 11f
             setTextColor(Color.rgb(255, 174, 216))
             gravity = Gravity.CENTER
@@ -652,24 +652,34 @@ class MainActivity : AppCompatActivity() {
         addBubble(question, true)
         input.text.clear()
         val waiting = addBubble("دميمو بيفكر...", false, false)
-        val token = authPrefs.getString("token", null)
-        apiExecutor.execute {
-            val result = runCatching {
-                if (question.startsWith("عايز أعمل صورة:")) {
-                    val response = apiRequest("/api/ai/image", JSONObject().put("prompt", question.removePrefix("عايز أعمل صورة:").trim()), token)
-                    "IMAGE:" + response.optString("imageData")
-                } else {
-                    val body = JSONObject().put("stage", "التعليم المصري")
-                        .put("grade", "حسب سؤال الطالب").put("subject", "مساعد عام").put("question", question)
-                    val response = apiRequest("/api/ai/chat", body, token)
-                    response.optString("reply").ifBlank { response.optString("answer") }
+
+        if (question.startsWith("عايز أعمل صورة:")) {
+            val token = authPrefs.getString("token", null)
+            apiExecutor.execute {
+                val result = runCatching {
+                    val response = apiRequest(
+                        "/api/ai/image",
+                        JSONObject().put("prompt", question.removePrefix("عايز أعمل صورة:").trim()),
+                        token
+                    )
+                    response.optString("imageData")
+                }
+                mainHandler.post {
+                    val imageData = result.getOrNull()
+                    if (imageData.isNullOrBlank()) {
+                        waiting.text = result.exceptionOrNull()?.message ?: "تعذر إنشاء الصورة."
+                    } else {
+                        waiting.text = "تم إنشاء الصورة ✨"
+                        showGeneratedImage(imageData)
+                    }
+                    saveConversation()
+                    chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
                 }
             }
-            mainHandler.post {
-                val value = result.getOrNull()
-                if (value == null) waiting.text = result.exceptionOrNull()?.message ?: "تعذر تنفيذ الطلب."
-                else if (value.startsWith("IMAGE:")) { waiting.text = "تم إنشاء الصورة ✨"; showGeneratedImage(value.removePrefix("IMAGE:")) }
-                else waiting.text = value
+        } else {
+            // Ordinary chat runs entirely on the downloaded local model: no API quota and works offline.
+            aiEngine.askAsync(question) { answer ->
+                waiting.text = answer
                 saveConversation()
                 chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
             }
